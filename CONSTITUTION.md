@@ -158,7 +158,9 @@ Article VIII.
    product name, the privacy practices, or the store listing MUST
    update the site content in the same change. A release MUST NOT be
    declared complete while the site returns 404 or serves a stale
-   privacy policy.
+   privacy policy. The closed repository maintains no GitHub Pages
+   site (it is private and has no public pages); this clause binds
+   the open repository only.
 
 ## Article VIII. Decisions, ADRs, and Amendment
 
