@@ -148,6 +148,17 @@ Article VIII.
    to the open repository: it fails the build on billing or
    advertising dependencies, on proprietary licence headers, and on a
    declared INTERNET permission.
+7. The public site stays live and current. The open repository
+   publishes a GitHub Pages site from `docs/` on the default branch
+   (https://icanbenchurcat.github.io/voice-note-sorter/), which hosts
+   the privacy policy the store listing points at. The site root MUST
+   resolve to a real page, the privacy policy page MUST stay
+   reachable at its published URL, and both MUST reflect the current
+   product name, package name, and data practices. A change to the
+   product name, the privacy practices, or the store listing MUST
+   update the site content in the same change. A release MUST NOT be
+   declared complete while the site returns 404 or serves a stale
+   privacy policy.
 
 ## Article VIII. Decisions, ADRs, and Amendment
 
@@ -184,4 +195,4 @@ Article VIII.
    published, remediation includes the disclosure required by the
    consequences recorded in ADR 0001.
 
-**Version**: 1.1.1 | **Ratified**: 2026-10-30 | **Last Amended**: 2026-11-28 (Renamed product references from Voice Note Sorter to Open & Shut per ADR 0012)
+**Version**: 1.2.0 | **Ratified**: 2026-10-30 | **Last Amended**: 2026-11-29 (Article VII.7 added: the GitHub Pages site must stay live and current)
