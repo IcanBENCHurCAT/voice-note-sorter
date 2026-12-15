@@ -4,6 +4,7 @@ package com.icanbenchurcat.voicenotes.ai
 
 import android.content.Context
 import com.google.mlkit.genai.common.DownloadStatus
+import com.google.mlkit.genai.common.ExperimentalGenAiApi
 import com.google.mlkit.genai.common.FeatureStatus
 import com.google.mlkit.genai.common.GenAiException
 import com.google.mlkit.genai.prompt.GenerateContentRequest
@@ -261,6 +262,7 @@ private class MlKitGenAiPromptSession : GenAiPromptSession {
         }
     }
 
+    @OptIn(ExperimentalGenAiApi::class)
     @Suppress("DEPRECATION")
     override suspend fun isStructuredOutputAvailable(): Boolean {
         structuredOutputSupported?.let { return it }
@@ -277,6 +279,7 @@ private class MlKitGenAiPromptSession : GenAiPromptSession {
         return supported
     }
 
+    @OptIn(ExperimentalGenAiApi::class)
     @Suppress("DEPRECATION")
     override suspend fun isCachingAvailable(): Boolean {
         cachingSupported?.let { return it }
@@ -298,11 +301,13 @@ private class MlKitGenAiPromptSession : GenAiPromptSession {
         }
     }
 
+    @OptIn(ExperimentalGenAiApi::class)
     override suspend fun clearImplicitCaches() {
         val activeModel = synchronized(modelLock) { model } ?: return
         runCatching { activeModel.clearImplicitCaches() }
     }
 
+    @OptIn(ExperimentalGenAiApi::class)
     override suspend fun <T : Any> generateTyped(
         request: PromptRequest,
         outputClass: KClass<T>
@@ -388,6 +393,7 @@ private class MlKitGenAiPromptSession : GenAiPromptSession {
         }
     }
 
+    @OptIn(ExperimentalGenAiApi::class)
     private suspend fun buildMlKitRequest(
         activeModel: GenerativeModel,
         request: PromptRequest,
