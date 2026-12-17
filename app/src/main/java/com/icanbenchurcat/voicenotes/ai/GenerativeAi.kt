@@ -3,24 +3,33 @@
 package com.icanbenchurcat.voicenotes.ai
 
 import android.content.Context
+import android.util.Log
 import com.google.mlkit.genai.common.DownloadStatus
 import com.google.mlkit.genai.common.ExperimentalGenAiApi
 import com.google.mlkit.genai.common.FeatureStatus
 import com.google.mlkit.genai.common.GenAiException
+import com.google.mlkit.genai.prompt.Content
 import com.google.mlkit.genai.prompt.GenerateContentRequest
 import com.google.mlkit.genai.prompt.Generation
 import com.google.mlkit.genai.prompt.GenerativeModel
 import com.google.mlkit.genai.prompt.ImagePart
+import com.google.mlkit.genai.prompt.ModelPreference
+import com.google.mlkit.genai.prompt.ModelReleaseStage
 import com.google.mlkit.genai.prompt.PromptPrefix
 import com.google.mlkit.genai.prompt.SystemInstruction
 import com.google.mlkit.genai.prompt.TextPart
+import com.google.mlkit.genai.prompt.content
 import com.google.mlkit.genai.prompt.generateContentRequest
 import com.google.mlkit.genai.prompt.generateTypedContentRequest
+import com.google.mlkit.genai.prompt.generationConfig
+import com.google.mlkit.genai.prompt.modelConfig
 import com.google.mlkit.genai.schema.annotations.Generable
 import com.google.mlkit.genai.schema.annotations.Guide
 import com.icanbenchurcat.voicenotes.capture.ImageFileManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.time.Clock
@@ -81,6 +90,9 @@ interface GenAiPromptClient {
     suspend fun isCachingAvailable(): Boolean = false
     suspend fun download(): Boolean = false
     fun openSession(): GenAiPromptSession = StatelessGenAiPromptSession(this)
+    fun cachedSelectedConfigLabel(): String? = null
+    fun restoreSelectedConfig(label: String?) {}
+    fun clearCachedSelection() {}
 }
 
 private class StatelessGenAiPromptSession(
@@ -137,15 +149,296 @@ data class StructuredBucketAssignment(
 )
 
 /**
+ * Candidate ML Kit GenAI model configuration evaluated in preference order.
+ * Stable configurations are probed before preview configurations so an
+ * unstable preview variant does not shadow a working stable model.
+ */
+data class ModelConfigCandidate(
+    @ModelReleaseStage val releaseStage: Int,
+    @ModelPreference val preference: Int,
+    val label: String
+) {
+    companion object {
+        val ORDERED: List<ModelConfigCandidate> = listOf(
+            ModelConfigCandidate(ModelReleaseStage.STABLE, ModelPreference.FULL, "stable/full"),
+            ModelConfigCandidate(ModelReleaseStage.STABLE, ModelPreference.FAST, "stable/fast"),
+            ModelConfigCandidate(ModelReleaseStage.PREVIEW, ModelPreference.FULL, "preview/full"),
+            ModelConfigCandidate(ModelReleaseStage.PREVIEW, ModelPreference.FAST, "preview/fast")
+        )
+
+        fun fromLabel(label: String?): ModelConfigCandidate? =
+            if (label.isNullOrBlank()) null else ORDERED.firstOrNull { it.label == label }
+    }
+}
+
+/**
+ * Outcome of probing and smoke-testing ordered [ModelConfigCandidate] entries.
+ */
+data class ModelConfigSelectionResult(
+    val status: CapabilityStatus,
+    val selectedCandidate: ModelConfigCandidate?,
+    val candidateOutcomes: List<String>
+)
+
+/**
+ * Seam over candidate status checks and minimal inference smoke tests so
+ * [ModelConfigSelector] can be unit-tested without AICore hardware.
+ */
+interface ModelConfigProber {
+    suspend fun checkStatus(candidate: ModelConfigCandidate): CapabilityStatus
+    suspend fun smokeTest(candidate: ModelConfigCandidate): Result<Unit>
+}
+
+/**
+ * Selects the first [ModelConfigCandidate] that reports [CapabilityStatus.AVAILABLE]
+ * and passes a real inference smoke test, falling back cleanly to `BUSY`,
+ * `DOWNLOADABLE`, or `UNAVAILABLE` if no candidate passes inference.
+ */
+class ModelConfigSelector(
+    private val candidates: List<ModelConfigCandidate> = ModelConfigCandidate.ORDERED
+) {
+    suspend fun select(prober: ModelConfigProber): ModelConfigSelectionResult {
+        val outcomes = mutableListOf<String>()
+        var firstDownloadable: ModelConfigCandidate? = null
+        var firstBusy: ModelConfigCandidate? = null
+
+        for (candidate in candidates) {
+            val status = try {
+                prober.checkStatus(candidate)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                CapabilityStatus.UNAVAILABLE
+            }
+            val statusOutcome = "candidate=${candidate.label} status=${status.name}"
+            outcomes += statusOutcome
+            logInfo(statusOutcome)
+
+            if (status == CapabilityStatus.DOWNLOADABLE && firstDownloadable == null) {
+                firstDownloadable = candidate
+            }
+            if (status == CapabilityStatus.BUSY && firstBusy == null) {
+                firstBusy = candidate
+            }
+            if (status != CapabilityStatus.AVAILABLE) {
+                continue
+            }
+
+            val smokeResult = try {
+                prober.smokeTest(candidate)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                Result.failure(t)
+            }
+
+            if (smokeResult.isSuccess) {
+                val passedOutcome = "candidate=${candidate.label} smoke=passed"
+                val selectedOutcome = "selected=${candidate.label}"
+                outcomes += passedOutcome
+                outcomes += selectedOutcome
+                logInfo("$passedOutcome $selectedOutcome")
+                return ModelConfigSelectionResult(
+                    status = CapabilityStatus.AVAILABLE,
+                    selectedCandidate = candidate,
+                    candidateOutcomes = outcomes
+                )
+            }
+
+            val error = smokeResult.exceptionOrNull()
+            val isBusyError = error is CapabilityBusyException ||
+                (error is GenAiException && MlKitGenAiPromptClient.isBusyOrQuotaError(error))
+            if (isBusyError && firstBusy == null) {
+                firstBusy = candidate
+            }
+            val failedOutcome = "candidate=${candidate.label} smoke=failed"
+            outcomes += failedOutcome
+            logWarn("$failedOutcome error=${error?.javaClass?.simpleName ?: "unknown"}")
+        }
+
+        val fallbackStatus: CapabilityStatus
+        val fallbackCandidate: ModelConfigCandidate?
+        when {
+            firstBusy != null -> {
+                fallbackStatus = CapabilityStatus.BUSY
+                fallbackCandidate = firstBusy
+            }
+            firstDownloadable != null -> {
+                fallbackStatus = CapabilityStatus.DOWNLOADABLE
+                fallbackCandidate = firstDownloadable
+            }
+            else -> {
+                fallbackStatus = CapabilityStatus.UNAVAILABLE
+                fallbackCandidate = null
+            }
+        }
+        val selectedOutcome = "selected=${fallbackCandidate?.label ?: "none"}"
+        outcomes += selectedOutcome
+        logWarn("$selectedOutcome status=${fallbackStatus.name}")
+
+        return ModelConfigSelectionResult(
+            status = fallbackStatus,
+            selectedCandidate = fallbackCandidate,
+            candidateOutcomes = outcomes
+        )
+    }
+
+    private fun logInfo(message: String) {
+        try {
+            Log.i(TAG, message)
+        } catch (_: Throwable) {
+            // Ignored in JVM unit tests without mocked android.util.Log.
+        }
+    }
+
+    private fun logWarn(message: String) {
+        try {
+            Log.w(TAG, message)
+        } catch (_: Throwable) {
+            // Ignored in JVM unit tests without mocked android.util.Log.
+        }
+    }
+
+    companion object {
+        private const val TAG = "ModelConfigSelector"
+    }
+}
+
+/**
  * Production [GenAiPromptClient] backed by `com.google.mlkit:genai-prompt`.
  * All ML Kit GenAI Prompt and Schema imports in the repository are isolated in this file.
  */
 object MlKitGenAiPromptClient : GenAiPromptClient {
 
-    override fun openSession(): GenAiPromptSession = MlKitGenAiPromptSession()
+    private const val SMOKE_TEST_PROMPT = "Reply with OK"
+    private const val SMOKE_TEST_TEMPERATURE = 0f
+    private const val SMOKE_TEST_MAX_OUTPUT_TOKENS = 8
+
+    private val selectionMutex = Mutex()
+    private val selector = ModelConfigSelector()
+
+    @Volatile
+    private var cachedCandidate: ModelConfigCandidate? = null
+
+    @Volatile
+    private var lastDownloadableCandidate: ModelConfigCandidate? = null
+
+    private fun generationConfigFor(candidate: ModelConfigCandidate) = generationConfig {
+        modelConfig = modelConfig {
+            releaseStage = candidate.releaseStage
+            preference = candidate.preference
+        }
+    }
+
+    internal fun createClient(candidate: ModelConfigCandidate?): GenerativeModel =
+        if (candidate != null) {
+            Generation.getClient(generationConfigFor(candidate))
+        } else {
+            Generation.getClient()
+        }
+
+    internal fun mapFeatureStatus(status: Int): CapabilityStatus = when (status) {
+        FeatureStatus.AVAILABLE -> CapabilityStatus.AVAILABLE
+        FeatureStatus.DOWNLOADABLE, FeatureStatus.DOWNLOADING -> CapabilityStatus.DOWNLOADABLE
+        else -> CapabilityStatus.UNAVAILABLE
+    }
+
+    private val mlKitProber = object : ModelConfigProber {
+        override suspend fun checkStatus(candidate: ModelConfigCandidate): CapabilityStatus {
+            val model = try {
+                createClient(candidate)
+            } catch (_: Throwable) {
+                return CapabilityStatus.UNAVAILABLE
+            }
+            return try {
+                mapFeatureStatus(model.checkStatus())
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: GenAiException) {
+                if (isBusyOrQuotaError(e)) CapabilityStatus.BUSY else CapabilityStatus.UNAVAILABLE
+            } catch (_: Throwable) {
+                CapabilityStatus.UNAVAILABLE
+            } finally {
+                try {
+                    model.close()
+                } catch (_: Throwable) {
+                    // Best-effort close.
+                }
+            }
+        }
+
+        override suspend fun smokeTest(candidate: ModelConfigCandidate): Result<Unit> {
+            val model = try {
+                createClient(candidate)
+            } catch (t: Throwable) {
+                return Result.failure(t)
+            }
+            return try {
+                val request = GenerateContentRequest.Builder(
+                    listOf(content(Content.Role.USER) { addPart(TextPart(SMOKE_TEST_PROMPT)) })
+                ).apply {
+                    temperature = SMOKE_TEST_TEMPERATURE
+                    maxOutputTokens = SMOKE_TEST_MAX_OUTPUT_TOKENS
+                }.build()
+                model.generateContent(request)
+                Result.success(Unit)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                Result.failure(t)
+            } finally {
+                try {
+                    model.close()
+                } catch (_: Throwable) {
+                    // Best-effort close.
+                }
+            }
+        }
+    }
+
+    override fun cachedSelectedConfigLabel(): String? = cachedCandidate?.label
+
+    override fun restoreSelectedConfig(label: String?) {
+        val candidate = ModelConfigCandidate.fromLabel(label) ?: return
+        cachedCandidate = candidate
+    }
+
+    override fun clearCachedSelection() {
+        cachedCandidate = null
+        lastDownloadableCandidate = null
+    }
+
+    internal suspend fun ensureSelectedCandidateOrStatus(): Pair<ModelConfigCandidate?, CapabilityStatus> {
+        cachedCandidate?.let { cached ->
+            val status = mlKitProber.checkStatus(cached)
+            if (status == CapabilityStatus.AVAILABLE || status == CapabilityStatus.BUSY) {
+                return cached to status
+            }
+            cachedCandidate = null
+        }
+        return selectionMutex.withLock {
+            cachedCandidate?.let { cached ->
+                val status = mlKitProber.checkStatus(cached)
+                if (status == CapabilityStatus.AVAILABLE || status == CapabilityStatus.BUSY) {
+                    return@withLock cached to status
+                }
+                cachedCandidate = null
+            }
+            val result = selector.select(mlKitProber)
+            if (result.status == CapabilityStatus.AVAILABLE && result.selectedCandidate != null) {
+                cachedCandidate = result.selectedCandidate
+                lastDownloadableCandidate = null
+            } else if (result.status == CapabilityStatus.DOWNLOADABLE && result.selectedCandidate != null) {
+                lastDownloadableCandidate = result.selectedCandidate
+            }
+            result.selectedCandidate to result.status
+        }
+    }
+
+    override fun openSession(): GenAiPromptSession = MlKitGenAiPromptSession(cachedCandidate)
 
     override suspend fun checkStatus(): CapabilityStatus =
-        withOneShotSession { it.checkStatus() }
+        ensureSelectedCandidateOrStatus().second
 
     override suspend fun isStructuredOutputAvailable(): Boolean =
         withOneShotSession { it.isStructuredOutputAvailable() }
@@ -157,8 +450,20 @@ object MlKitGenAiPromptClient : GenAiPromptClient {
         withOneShotSession { it.isCachingAvailable() }
 
     override suspend fun download(): Boolean {
+        val candidate = cachedCandidate
+            ?: lastDownloadableCandidate
+            ?: selectionMutex.withLock {
+                cachedCandidate ?: lastDownloadableCandidate ?: run {
+                    val result = selector.select(mlKitProber)
+                    if (result.status == CapabilityStatus.DOWNLOADABLE) {
+                        lastDownloadableCandidate = result.selectedCandidate
+                    }
+                    result.selectedCandidate
+                }
+            }
+            ?: ModelConfigCandidate.ORDERED.first()
         val model = try {
-            Generation.getClient()
+            createClient(candidate)
         } catch (_: Throwable) {
             return false
         }
@@ -171,7 +476,11 @@ object MlKitGenAiPromptClient : GenAiPromptClient {
                     else -> Unit
                 }
             }
-            completed || model.checkStatus() == FeatureStatus.AVAILABLE
+            val available = completed || model.checkStatus() == FeatureStatus.AVAILABLE
+            if (available) {
+                clearCachedSelection()
+            }
+            available
         } catch (e: CancellationException) {
             throw e
         } catch (_: Throwable) {
@@ -224,8 +533,11 @@ object MlKitGenAiPromptClient : GenAiPromptClient {
             e.errorCode == GenAiException.ErrorCode.BACKGROUND_USE_BLOCKED
 }
 
-private class MlKitGenAiPromptSession : GenAiPromptSession {
+private class MlKitGenAiPromptSession(
+    initialCandidate: ModelConfigCandidate? = null
+) : GenAiPromptSession {
     private val modelLock = Any()
+    private var activeCandidate: ModelConfigCandidate? = initialCandidate
     private var model: GenerativeModel? = null
     private var closed = false
     private var structuredOutputSupported: Boolean? = null
@@ -234,21 +546,44 @@ private class MlKitGenAiPromptSession : GenAiPromptSession {
 
     private fun getOrCreateModel(): GenerativeModel = synchronized(modelLock) {
         check(!closed) { "GenAiPromptSession is already closed" }
-        model ?: Generation.getClient().also { model = it }
+        model ?: MlKitGenAiPromptClient.createClient(activeCandidate).also { model = it }
     }
 
     override suspend fun checkStatus(): CapabilityStatus {
+        val currentCandidate = synchronized(modelLock) {
+            check(!closed) { "GenAiPromptSession is already closed" }
+            activeCandidate
+        }
+        if (currentCandidate == null) {
+            val (selected, status) = MlKitGenAiPromptClient.ensureSelectedCandidateOrStatus()
+            if (selected != null) {
+                val previousModel = synchronized(modelLock) {
+                    if (activeCandidate != selected) {
+                        activeCandidate = selected
+                        val prev = model
+                        model = null
+                        prev
+                    } else {
+                        null
+                    }
+                }
+                previousModel?.let {
+                    try {
+                        it.close()
+                    } catch (_: Throwable) {
+                        // Best-effort close.
+                    }
+                }
+            }
+            return status
+        }
         val activeModel = try {
             getOrCreateModel()
         } catch (_: Throwable) {
             return CapabilityStatus.UNAVAILABLE
         }
         return try {
-            when (activeModel.checkStatus()) {
-                FeatureStatus.AVAILABLE -> CapabilityStatus.AVAILABLE
-                FeatureStatus.DOWNLOADABLE, FeatureStatus.DOWNLOADING -> CapabilityStatus.DOWNLOADABLE
-                else -> CapabilityStatus.UNAVAILABLE
-            }
+            MlKitGenAiPromptClient.mapFeatureStatus(activeModel.checkStatus())
         } catch (e: CancellationException) {
             throw e
         } catch (e: GenAiException) {
