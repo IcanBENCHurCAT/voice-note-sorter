@@ -1886,4 +1886,98 @@ class SortingWorkerTest {
         assertEquals(tagsRun1, dao.tagsFor(noteId))
         assertTrue(actionsRun1.isNotEmpty())
     }
+
+    @Test
+    fun stage3ActionDedupeGuard_skipsCrossNoteDuplicates_keepsIdempotent_andRespectsCompletedTasks() = runTest {
+        val dao = InMemoryFakeNoteDao()
+        val zone = ZoneId.systemDefault()
+        val dueTomorrow = LocalDateTime.of(2026, 12, 18, 9, 0).atZone(zone).toInstant().toEpochMilli()
+        val probe = CapabilityProbe(
+            FakeCapabilityChecker(
+                transcriber = CapabilityStatus.AVAILABLE,
+                summarizer = CapabilityStatus.UNAVAILABLE,
+                actions = CapabilityStatus.UNAVAILABLE
+            ),
+            dataStore
+        )
+
+        val note1Id = dao.insert(Note(createdAtEpochMs = 1_000L, audioPath = "/tmp/1.m4a"))
+        val extractor1 = FakeActionExtractor(
+            items = listOf(ExtractedAction("Submit monthly expense report", dueTomorrow))
+        )
+        val outcome1 = SortingWorker.executePipeline(
+            note = dao.byId(note1Id)!!,
+            capabilityProbe = probe,
+            transcriber = FakeTranscriber(Transcript("Remind me to submit monthly expense report", Tier.CORE)),
+            platformTranscriber = FakeTranscriber(),
+            nullTranscriber = NullTranscriber,
+            summarizer = ExtractiveSummarizer(),
+            extractor = extractor1,
+            bucketer = FakeBucketer(BucketAssignment("TASK", listOf("work"), Tier.CORE)),
+            fallbackExtractor = extractor1,
+            dao = dao
+        )
+        assertEquals(listOf("Submit monthly expense report"), outcome1.extractedActions.map { it.text })
+        assertTrue(!outcome1.updatedNote.stageStatus.contains("actions_deduped"))
+
+        // Re-running Note 1 keeps its own open task idempotently (openActionsExcludingNote excludes note1Id)
+        val rerunNote1 = SortingWorker.executePipeline(
+            note = dao.byId(note1Id)!!,
+            capabilityProbe = probe,
+            transcriber = FakeTranscriber(Transcript("Remind me to submit monthly expense report", Tier.CORE)),
+            platformTranscriber = FakeTranscriber(),
+            nullTranscriber = NullTranscriber,
+            summarizer = ExtractiveSummarizer(),
+            extractor = extractor1,
+            bucketer = FakeBucketer(BucketAssignment("TASK", listOf("work"), Tier.CORE)),
+            fallbackExtractor = extractor1,
+            dao = dao
+        )
+        assertEquals(listOf("Submit monthly expense report"), rerunNote1.extractedActions.map { it.text })
+        assertTrue(!rerunNote1.updatedNote.stageStatus.contains("actions_deduped"))
+
+        // Note 2 extracts a near-identical duplicate + a distinct task -> skips duplicate, records actions_deduped:1, stays SORTED
+        val note2Id = dao.insert(Note(createdAtEpochMs = 2_000L, audioPath = "/tmp/2.m4a"))
+        val extractor2 = FakeActionExtractor(
+            items = listOf(
+                ExtractedAction("Submit the expense report", dueTomorrow),
+                ExtractedAction("Email receipt to finance", dueTomorrow)
+            )
+        )
+        val outcome2 = SortingWorker.executePipeline(
+            note = dao.byId(note2Id)!!,
+            capabilityProbe = probe,
+            transcriber = FakeTranscriber(Transcript("Submit the expense report and email receipt to finance", Tier.CORE)),
+            platformTranscriber = FakeTranscriber(),
+            nullTranscriber = NullTranscriber,
+            summarizer = ExtractiveSummarizer(),
+            extractor = extractor2,
+            bucketer = FakeBucketer(BucketAssignment("TASK", listOf("work"), Tier.CORE)),
+            fallbackExtractor = extractor2,
+            dao = dao
+        )
+        assertEquals(listOf("Email receipt to finance"), outcome2.extractedActions.map { it.text })
+        assertTrue(outcome2.updatedNote.stageStatus.contains("actions_deduped:1"))
+        assertEquals(NoteStatus.SORTED.name, outcome2.updatedNote.status)
+
+        // Marking Note 1's task done allows Note 3 to create a fresh task with the same title & date
+        val note1TaskId = dao.actionsFor(note1Id).single().id
+        dao.updateActionDone(note1TaskId, done = true)
+
+        val note3Id = dao.insert(Note(createdAtEpochMs = 3_000L, audioPath = "/tmp/3.m4a"))
+        val outcome3 = SortingWorker.executePipeline(
+            note = dao.byId(note3Id)!!,
+            capabilityProbe = probe,
+            transcriber = FakeTranscriber(Transcript("Submit monthly expense report again", Tier.CORE)),
+            platformTranscriber = FakeTranscriber(),
+            nullTranscriber = NullTranscriber,
+            summarizer = ExtractiveSummarizer(),
+            extractor = extractor1,
+            bucketer = FakeBucketer(BucketAssignment("TASK", listOf("work"), Tier.CORE)),
+            fallbackExtractor = extractor1,
+            dao = dao
+        )
+        assertEquals(listOf("Submit monthly expense report"), outcome3.extractedActions.map { it.text })
+        assertTrue(!outcome3.updatedNote.stageStatus.contains("actions_deduped"))
+    }
 }

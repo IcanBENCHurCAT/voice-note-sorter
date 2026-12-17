@@ -5,6 +5,7 @@ package com.icanbenchurcat.voicenotes.service
 import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
+import com.icanbenchurcat.voicenotes.ai.ActionDedupeGuard
 import com.icanbenchurcat.voicenotes.ai.ActionExtractor
 import com.icanbenchurcat.voicenotes.ai.Bucketer
 import com.icanbenchurcat.voicenotes.ai.CapabilityBusyException
@@ -435,24 +436,28 @@ class SortingWorker(
                         val existingByText = dao?.actionsFor(currentNote.id)
                             ?.associateBy { it.text.trim() }
                             .orEmpty()
-                        val deduplicated = extracted
-                            .map { it.copy(text = it.text.trim()) }
-                            .filter { it.text.isNotEmpty() }
-                            .distinctBy { it.text }
-                            .map { item ->
-                                val existing = existingByText[item.text]
-                                ActionItem(
-                                    noteId = currentNote.id,
-                                    text = item.text,
-                                    dueAtEpochMs = item.dueAtEpochMs,
-                                    done = existing?.done ?: false
-                                )
-                            }
-                        dao?.deleteActionsForNote(currentNote.id)
-                        if (deduplicated.isNotEmpty()) {
-                            dao?.insertActions(deduplicated)
+                        val existingOpenTasks = dao?.openActionsExcludingNote(currentNote.id).orEmpty()
+                        val dedupeResult = ActionDedupeGuard.filterDuplicates(
+                            candidates = extracted,
+                            existingOpenTasks = existingOpenTasks
+                        )
+                        if (dedupeResult.skippedCount > 0) {
+                            stages += "actions_deduped:${dedupeResult.skippedCount}"
                         }
-                        persistedActions = dao?.actionsFor(currentNote.id) ?: deduplicated
+                        val actionsToPersist = dedupeResult.kept.map { item ->
+                            val existing = existingByText[item.text]
+                            ActionItem(
+                                noteId = currentNote.id,
+                                text = item.text,
+                                dueAtEpochMs = item.dueAtEpochMs,
+                                done = existing?.done ?: false
+                            )
+                        }
+                        dao?.deleteActionsForNote(currentNote.id)
+                        if (actionsToPersist.isNotEmpty()) {
+                            dao?.insertActions(actionsToPersist)
+                        }
+                        persistedActions = dao?.actionsFor(currentNote.id) ?: actionsToPersist
                     }
                     currentNote = currentNote.copy(stageStatus = stages.joinToString(","))
                 } catch (e: CancellationException) {

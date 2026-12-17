@@ -87,6 +87,9 @@ interface NoteDao {
     @Query("SELECT * FROM action_items WHERE noteId = :noteId ORDER BY id ASC")
     suspend fun actionsFor(noteId: Long): List<ActionItem>
 
+    @Query("SELECT * FROM action_items WHERE done = 0 AND noteId != :excludeNoteId ORDER BY id ASC")
+    suspend fun openActionsExcludingNote(excludeNoteId: Long): List<ActionItem>
+
     @Query(
         """
         SELECT action_items.id, action_items.noteId, action_items.text, action_items.dueAtEpochMs,
