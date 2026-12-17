@@ -307,6 +307,9 @@ class InMemoryFakeNoteDao : NoteDao {
     override suspend fun actionsFor(noteId: Long): List<ActionItem> =
         actions.filter { it.noteId == noteId }.sortedBy { it.id }
 
+    override suspend fun openActionsExcludingNote(excludeNoteId: Long): List<ActionItem> =
+        actions.filter { !it.done && it.noteId != excludeNoteId }.sortedBy { it.id }
+
     override suspend fun insertBucket(bucket: Bucket): Long {
         this.buckets[bucket.kind] = bucket
         _bucketsFlow.value = this.buckets.values.sortedBy { it.kind }
