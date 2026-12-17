@@ -30,6 +30,9 @@ interface CapabilityChecker {
     fun versionFingerprint(): String
     suspend fun downloadTranscriber(): Boolean = false
     suspend fun downloadFoundationModel(): Boolean = false
+    fun selectedModelConfigLabel(): String? = null
+    fun restoreSelectedModelConfig(label: String?) {}
+    fun clearSelectedModelConfig() {}
 }
 
 /**
@@ -95,6 +98,16 @@ class DeviceCapabilityChecker(
             return false
         }
         return promptClient.download()
+    }
+
+    override fun selectedModelConfigLabel(): String? = promptClient.cachedSelectedConfigLabel()
+
+    override fun restoreSelectedModelConfig(label: String?) {
+        promptClient.restoreSelectedConfig(label)
+    }
+
+    override fun clearSelectedModelConfig() {
+        promptClient.clearCachedSelection()
     }
 
     override fun versionFingerprint(): String {
@@ -165,6 +178,7 @@ class CapabilityProbe(
         mutex.withLock {
             cache.clear()
             cachedFingerprint = null
+            checker.clearSelectedModelConfig()
             dataStore.edit { it.clear() }
         }
     }
@@ -218,10 +232,12 @@ class CapabilityProbe(
     ): CapabilityStatus = mutex.withLock {
         val currentFingerprint = checker.versionFingerprint()
         val prefKey = stringPreferencesKey("cap_${capabilityKey}_$currentFingerprint")
+        val configPrefKey = stringPreferencesKey("selected_model_config_$currentFingerprint")
 
         // 1. Ensure in-memory cache matches current app + AICore version fingerprint
         if (cachedFingerprint != null && cachedFingerprint != currentFingerprint) {
             cache.clear()
+            checker.clearSelectedModelConfig()
             cachedFingerprint = currentFingerprint
         }
 
@@ -236,8 +252,13 @@ class CapabilityProbe(
         val storedFingerprint = prefs[PREF_FINGERPRINT]
         if (storedFingerprint != null && storedFingerprint != currentFingerprint) {
             // App or AICore updated: invalidate stale persisted entries
+            checker.clearSelectedModelConfig()
             dataStore.edit { it.clear() }
         } else if (storedFingerprint == currentFingerprint && inMemory == null) {
+            val persistedConfigLabel = prefs[configPrefKey]
+            if (!persistedConfigLabel.isNullOrBlank()) {
+                checker.restoreSelectedModelConfig(persistedConfigLabel)
+            }
             val persistedRaw = prefs[prefKey]
             val persisted = persistedRaw?.let { runCatching { CapabilityStatus.valueOf(it) }.getOrNull() }
             if (persisted != null && isTerminalCacheable(persisted)) {
@@ -251,9 +272,13 @@ class CapabilityProbe(
         val probed = probeFn()
         cachedFingerprint = currentFingerprint
         cache[capabilityKey] = probed
+        val selectedConfig = checker.selectedModelConfigLabel()
         dataStore.edit { mutablePrefs ->
             mutablePrefs[PREF_FINGERPRINT] = currentFingerprint
             mutablePrefs[prefKey] = probed.name
+            if (!selectedConfig.isNullOrBlank()) {
+                mutablePrefs[configPrefKey] = selectedConfig
+            }
         }
         probed
     }

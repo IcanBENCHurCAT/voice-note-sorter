@@ -15,6 +15,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -29,13 +30,16 @@ class FakeCapabilityChecker(
     var fingerprint: String = "app=1|aicore=none",
     var probeDelayMs: Long = 0L,
     var proofreader: CapabilityStatus? = null,
-    var imageTranscriber: CapabilityStatus = CapabilityStatus.AVAILABLE
+    var imageTranscriber: CapabilityStatus = CapabilityStatus.AVAILABLE,
+    var selectedConfigLabel: String? = null
 ) : CapabilityChecker {
     val transcriberCalls = AtomicInteger(0)
     val imageTranscriberCalls = AtomicInteger(0)
     val summarizerCalls = AtomicInteger(0)
     val actionsCalls = AtomicInteger(0)
     val proofreaderCalls = AtomicInteger(0)
+    val restoredConfigLabels = mutableListOf<String?>()
+    val clearConfigCalls = AtomicInteger(0)
 
     override suspend fun checkTranscriber(): CapabilityStatus {
         if (probeDelayMs > 0) delay(probeDelayMs)
@@ -68,6 +72,18 @@ class FakeCapabilityChecker(
     }
 
     override fun versionFingerprint(): String = fingerprint
+
+    override fun selectedModelConfigLabel(): String? = selectedConfigLabel
+
+    override fun restoreSelectedModelConfig(label: String?) {
+        restoredConfigLabels += label
+        selectedConfigLabel = label
+    }
+
+    override fun clearSelectedModelConfig() {
+        clearConfigCalls.incrementAndGet()
+        selectedConfigLabel = null
+    }
 }
 
 class CapabilityProbeTest {
@@ -266,5 +282,53 @@ class CapabilityProbeTest {
         checker.imageTranscriber = CapabilityStatus.UNAVAILABLE
         assertEquals(CapabilityStatus.UNAVAILABLE, probe.imageTranscriberStatus())
         assertEquals(2, checker.imageTranscriberCalls.get())
+    }
+
+    @Test
+    fun selectedModelConfigLabel_persistedAcrossProcessDeath_andClearedOnVersionChangeOrInvalidate() = runTest {
+        val checker1 = FakeCapabilityChecker(
+            summarizer = CapabilityStatus.AVAILABLE,
+            fingerprint = "app=1|aicore=500",
+            selectedConfigLabel = "stable/full"
+        )
+        val probe1 = CapabilityProbe(checker1, dataStore)
+
+        assertEquals(CapabilityStatus.AVAILABLE, probe1.summarizerStatus())
+        assertEquals(1, checker1.summarizerCalls.get())
+
+        // Fresh CapabilityProbe with same DataStore and matching fingerprint restores config label
+        val checker2 = FakeCapabilityChecker(
+            summarizer = CapabilityStatus.UNAVAILABLE, // should not be probed while fingerprint matches
+            fingerprint = "app=1|aicore=500",
+            selectedConfigLabel = null
+        )
+        val probe2 = CapabilityProbe(checker2, dataStore)
+
+        assertEquals(CapabilityStatus.AVAILABLE, probe2.summarizerStatus())
+        assertEquals(0, checker2.summarizerCalls.get())
+        assertEquals(listOf<String?>("stable/full"), checker2.restoredConfigLabels)
+        assertEquals("stable/full", checker2.selectedConfigLabel)
+
+        // Version fingerprint change clears cached selection and re-probes
+        checker2.fingerprint = "app=1|aicore=501"
+        checker2.summarizer = CapabilityStatus.AVAILABLE
+        val reProbedChecker = object : CapabilityChecker by checker2 {
+            override suspend fun checkSummarizer(): CapabilityStatus {
+                checker2.selectedConfigLabel = "stable/fast"
+                return checker2.checkSummarizer()
+            }
+        }
+        val probe3 = CapabilityProbe(reProbedChecker, dataStore)
+        assertEquals(CapabilityStatus.AVAILABLE, probe3.summarizerStatus())
+        assertEquals(1, checker2.clearConfigCalls.get())
+        assertEquals(1, checker2.summarizerCalls.get())
+        assertEquals("stable/fast", checker2.selectedConfigLabel)
+
+        // Explicit invalidate clears selection and forces re-probe
+        probe3.invalidate()
+        assertEquals(2, checker2.clearConfigCalls.get())
+        assertNull(checker2.selectedConfigLabel)
+        assertEquals(CapabilityStatus.AVAILABLE, probe3.summarizerStatus())
+        assertEquals(2, checker2.summarizerCalls.get())
     }
 }
