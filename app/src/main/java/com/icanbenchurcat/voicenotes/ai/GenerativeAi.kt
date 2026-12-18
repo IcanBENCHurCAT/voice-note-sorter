@@ -779,6 +779,18 @@ private class MlKitGenAiPromptSession(
 
 internal const val MAX_PROMPT_TRANSCRIPT_CHARS = 8000
 
+internal const val EMPTY_GENERATION_NUDGE_INSTRUCTION =
+    "Your last response was empty. Follow the instructions above and answer now."
+
+internal fun appendEmptyGenerationNudge(prompt: String): String =
+    "$prompt\n\n$EMPTY_GENERATION_NUDGE_INSTRUCTION"
+
+internal data class StageGenerationOutcome<out T>(
+    val value: T,
+    val tier: Tier,
+    val nudgeCount: Int = 0
+)
+
 internal const val NOTE_ANALYSIS_SYSTEM_INSTRUCTION =
     "You are an on-device voice-note analysis assistant. " +
         "Use only facts present in the voice note transcript and follow the requested output format strictly."
@@ -799,7 +811,7 @@ private suspend fun <Typed : Any, Out> executePromptLadder(
     normalizeTyped: (Typed) -> Out?,
     parseText: (String) -> Out?,
     fallbackResult: suspend () -> Out
-): Pair<Out, Tier> {
+): StageGenerationOutcome<Out> {
     val ownedSession = if (session == null) promptClient.openSession() else null
     val activeSession = session ?: ownedSession!!
     try {
@@ -808,7 +820,7 @@ private suspend fun <Typed : Any, Out> executePromptLadder(
             CapabilityStatus.BUSY -> throw CapabilityBusyException()
             CapabilityStatus.DOWNLOADABLE, CapabilityStatus.UNAVAILABLE -> {
                 CapabilityProbe.logDemotion(stageName, Tier.FULL, Tier.CORE)
-                return fallbackResult() to Tier.CORE
+                return StageGenerationOutcome(fallbackResult(), Tier.CORE)
             }
         }
 
@@ -824,18 +836,25 @@ private suspend fun <Typed : Any, Out> executePromptLadder(
                 null
             }
             if (typed != null) {
-                return typed to Tier.FULL
+                return StageGenerationOutcome(typed, Tier.FULL)
             }
         }
 
-        val raw = activeSession.generateText(textRequest)
+        var nudgeCount = 0
+        var raw = activeSession.generateText(textRequest)
+        if (stripCodeFences(raw).isBlank()) {
+            nudgeCount = 1
+            raw = activeSession.generateText(
+                textRequest.copy(prompt = appendEmptyGenerationNudge(textRequest.prompt))
+            )
+        }
         val parsed = parseText(raw)
         if (parsed != null) {
-            return parsed to Tier.FULL
+            return StageGenerationOutcome(parsed, Tier.FULL, nudgeCount)
         }
 
         CapabilityProbe.logDemotion(stageName, Tier.FULL, Tier.CORE)
-        return fallbackResult() to Tier.CORE
+        return StageGenerationOutcome(fallbackResult(), Tier.CORE, nudgeCount)
     } finally {
         ownedSession?.let { runCatching { it.close() } }
     }
@@ -1050,10 +1069,16 @@ class NanoSummarizer(
     internal suspend fun summarizeWithTier(
         transcript: String,
         session: GenAiPromptSession? = null
-    ): Pair<TitleSummary, Tier> {
+    ): Pair<TitleSummary, Tier> =
+        summarizeWithOutcome(transcript, session).let { it.value to it.tier }
+
+    internal suspend fun summarizeWithOutcome(
+        transcript: String,
+        session: GenAiPromptSession? = null
+    ): StageGenerationOutcome<TitleSummary> {
         val trimmed = transcript.trim()
         if (trimmed.isEmpty()) {
-            return fallback.summarize(transcript) to Tier.CORE
+            return StageGenerationOutcome(fallback.summarize(transcript), Tier.CORE)
         }
 
         val prefix = buildTranscriptPrefix(trimmed)
@@ -1197,10 +1222,16 @@ class NanoActionExtractor(
     internal suspend fun extractWithTier(
         transcript: String,
         session: GenAiPromptSession? = null
-    ): Pair<List<ExtractedAction>, Tier> {
+    ): Pair<List<ExtractedAction>, Tier> =
+        extractWithOutcome(transcript, session).let { it.value to it.tier }
+
+    internal suspend fun extractWithOutcome(
+        transcript: String,
+        session: GenAiPromptSession? = null
+    ): StageGenerationOutcome<List<ExtractedAction>> {
         val trimmed = transcript.trim()
         if (trimmed.isEmpty()) {
-            return emptyList<ExtractedAction>() to Tier.CORE
+            return StageGenerationOutcome(emptyList(), Tier.CORE)
         }
 
         val prefix = buildTranscriptPrefix(trimmed)
@@ -1360,9 +1391,17 @@ class NanoBucketer(
         transcript: String,
         profile: BucketProfile,
         session: GenAiPromptSession? = null
-    ): BucketAssignment {
+    ): BucketAssignment =
+        assignWithOutcome(transcript, profile, session).value
+
+    internal suspend fun assignWithOutcome(
+        transcript: String,
+        profile: BucketProfile,
+        session: GenAiPromptSession? = null
+    ): StageGenerationOutcome<BucketAssignment> {
         if (transcript.isBlank() || profile.buckets.isEmpty()) {
-            return fallback.assign(transcript, profile)
+            val fallbackAssignment = fallback.assign(transcript, profile)
+            return StageGenerationOutcome(fallbackAssignment, fallbackAssignment.tier)
         }
 
         val prefix = buildTranscriptPrefix(transcript)
@@ -1386,7 +1425,7 @@ class NanoBucketer(
             normalizeTyped = { normalizeStructuredResponse(it, profile) },
             parseText = { parseResponse(it, profile) },
             fallbackResult = { fallback.assign(transcript, profile) }
-        ).first
+        )
     }
 
     companion object {
@@ -1528,7 +1567,12 @@ class NanoImageTranscriber(
 
     override suspend fun status(): CapabilityStatus = promptClient.checkStatus()
 
-    override suspend fun transcribeImage(imagePath: String): Transcript {
+    override suspend fun transcribeImage(imagePath: String): Transcript =
+        transcribeImageWithOutcome(imagePath).value
+
+    internal suspend fun transcribeImageWithOutcome(
+        imagePath: String
+    ): StageGenerationOutcome<Transcript> {
         require(imagePath.isNotBlank()) { "Image path must not be blank" }
 
         when (promptClient.checkStatus()) {
@@ -1536,28 +1580,53 @@ class NanoImageTranscriber(
             CapabilityStatus.BUSY -> throw CapabilityBusyException()
             CapabilityStatus.DOWNLOADABLE, CapabilityStatus.UNAVAILABLE -> {
                 CapabilityProbe.logDemotion("image_transcriber", Tier.FULL, Tier.CORE)
-                return fallback.transcribeImage(imagePath)
+                val fallbackTranscript = fallback.transcribeImage(imagePath)
+                return StageGenerationOutcome(fallbackTranscript, fallbackTranscript.tier)
             }
         }
 
-        val raw = try {
-            promptClient.generateTextFromImage(imagePath, buildPrompt())
+        val basePrompt = buildPrompt()
+        val raw = generateImageTextOrDemote(imagePath, basePrompt)
+        if (raw == null) {
+            CapabilityProbe.logDemotion("image_transcriber", Tier.FULL, Tier.CORE)
+            val fallbackTranscript = fallback.transcribeImage(imagePath)
+            return StageGenerationOutcome(fallbackTranscript, fallbackTranscript.tier)
+        }
+
+        val cleaned = stripCodeFences(raw).trim()
+        if (cleaned.isNotBlank()) {
+            return StageGenerationOutcome(Transcript(cleaned, Tier.FULL), Tier.FULL)
+        }
+
+        val nudgedRaw = generateImageTextOrDemote(imagePath, appendEmptyGenerationNudge(basePrompt))
+        val nudgedCleaned = nudgedRaw?.let { stripCodeFences(it).trim() }.orEmpty()
+        if (nudgedCleaned.isNotBlank()) {
+            return StageGenerationOutcome(
+                value = Transcript(nudgedCleaned, Tier.FULL),
+                tier = Tier.FULL,
+                nudgeCount = 1
+            )
+        }
+
+        CapabilityProbe.logDemotion("image_transcriber", Tier.FULL, Tier.CORE)
+        val fallbackTranscript = fallback.transcribeImage(imagePath)
+        return StageGenerationOutcome(
+            value = fallbackTranscript,
+            tier = fallbackTranscript.tier,
+            nudgeCount = 1
+        )
+    }
+
+    private suspend fun generateImageTextOrDemote(imagePath: String, prompt: String): String? =
+        try {
+            promptClient.generateTextFromImage(imagePath, prompt)
         } catch (e: CancellationException) {
             throw e
         } catch (e: CapabilityBusyException) {
             throw e
         } catch (_: GenAiException) {
-            CapabilityProbe.logDemotion("image_transcriber", Tier.FULL, Tier.CORE)
-            return fallback.transcribeImage(imagePath)
+            null
         }
-
-        val cleaned = stripCodeFences(raw).trim()
-        if (cleaned.isBlank()) {
-            CapabilityProbe.logDemotion("image_transcriber", Tier.FULL, Tier.CORE)
-            return fallback.transcribeImage(imagePath)
-        }
-        return Transcript(cleaned, Tier.FULL)
-    }
 
     companion object {
         internal fun buildPrompt(): String = buildString {

@@ -7,6 +7,7 @@ import com.icanbenchurcat.voicenotes.fixtures.FakeImageTranscriber
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Rule
 import org.junit.Test
@@ -77,16 +78,41 @@ class ImageTranscriberTest {
             assertEquals(0, promptClient.imageGenerateCalls)
         }
 
-        // Blank Nano output also falls back to Tier 2 bundled OCR
+        // Blank Nano output nudges once, then falls back to Tier 2 bundled OCR if still blank
         val blankPromptClient = FakeGenAiPromptClient(
             currentStatus = CapabilityStatus.AVAILABLE,
             imageResponse = "   \n  "
         )
         val nanoBlank = NanoImageTranscriber(promptClient = blankPromptClient, fallback = tier2Fallback)
-        val blankFallbackResult = nanoBlank.transcribeImage(imageFile.absolutePath)
-        assertEquals("Handwritten grocery list: oat milk, bread.", blankFallbackResult.text)
-        assertEquals(Tier.CORE, blankFallbackResult.tier)
-        assertEquals(1, blankPromptClient.imageGenerateCalls)
+        val blankFallbackOutcome = nanoBlank.transcribeImageWithOutcome(imageFile.absolutePath)
+        assertEquals("Handwritten grocery list: oat milk, bread.", blankFallbackOutcome.value.text)
+        assertEquals(Tier.CORE, blankFallbackOutcome.value.tier)
+        assertEquals(1, blankFallbackOutcome.nudgeCount)
+        assertEquals(2, blankPromptClient.imageGenerateCalls)
+        assertTrue(blankPromptClient.lastPrompt!!.contains(EMPTY_GENERATION_NUDGE_INSTRUCTION))
+    }
+
+    @Test
+    fun nanoImageTranscriber_blankThenValid_recoversAtTierFullWithSingleNudge() = runTest {
+        val imageFile = tempFolder.newFile("nudge_receipt.jpg").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+        var calls = 0
+        val promptClient = FakeGenAiPromptClient(
+            currentStatus = CapabilityStatus.AVAILABLE,
+            imageResponder = { _, _ ->
+                calls++
+                if (calls == 1) "```\n  \n```" else "Total $14.50\nBuy oat milk"
+            }
+        )
+        val fallback = FakeImageTranscriber(result = Transcript("fallback ocr", Tier.CORE))
+        val nano = NanoImageTranscriber(promptClient = promptClient, fallback = fallback)
+
+        val outcome = nano.transcribeImageWithOutcome(imageFile.absolutePath)
+        assertEquals("Total $14.50\nBuy oat milk", outcome.value.text)
+        assertEquals(Tier.FULL, outcome.value.tier)
+        assertEquals(1, outcome.nudgeCount)
+        assertEquals(2, promptClient.imageGenerateCalls)
+        assertEquals(0, fallback.calls)
+        assertTrue(promptClient.lastPrompt!!.contains(EMPTY_GENERATION_NUDGE_INSTRUCTION))
     }
 
     @Test
