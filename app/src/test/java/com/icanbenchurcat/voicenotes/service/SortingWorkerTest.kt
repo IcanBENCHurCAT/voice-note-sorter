@@ -1980,4 +1980,76 @@ class SortingWorkerTest {
         assertEquals(listOf("Submit monthly expense report"), outcome3.extractedActions.map { it.text })
         assertTrue(!outcome3.updatedNote.stageStatus.contains("actions_deduped"))
     }
+
+    @Test
+    fun emptyGenerationNudge_countsNudgesInStageStatusOnRecoveryAndDemotion() = runTest {
+        val dao = InMemoryFakeNoteDao()
+        val imageFile = tempFolder.newFile("nudge_board.jpg").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+        val noteId = dao.insert(
+            Note(
+                createdAtEpochMs = 1_700_000_000_000L,
+                sourceType = NoteSourceType.IMAGE.name,
+                imagePath = imageFile.absolutePath
+            )
+        )
+
+        var imgCalls = 0
+        var sumCalls = 0
+        var actCalls = 0
+        val promptClient = FakeGenAiPromptClient(
+            currentStatus = CapabilityStatus.AVAILABLE,
+            imageResponder = { _, _ ->
+                imgCalls++
+                if (imgCalls == 1) "  " else "Call Sarah tomorrow about quarterly taxes."
+            },
+            responder = { prompt ->
+                when {
+                    prompt.startsWith("Summarize") -> {
+                        sumCalls++
+                        if (sumCalls == 1) "" else "Title: Quarterly Taxes\nSummary: Call Sarah tomorrow."
+                    }
+                    prompt.startsWith("Extract concrete action items") -> {
+                        actCalls++
+                        if (actCalls == 1) "" else "ACTION: Call Sarah | DUE: tomorrow"
+                    }
+                    prompt.startsWith("Classify") -> ""
+                    else -> ""
+                }
+            }
+        )
+        val probe = CapabilityProbe(
+            FakeCapabilityChecker(
+                transcriber = CapabilityStatus.UNAVAILABLE,
+                imageTranscriber = CapabilityStatus.AVAILABLE,
+                summarizer = CapabilityStatus.AVAILABLE,
+                actions = CapabilityStatus.AVAILABLE
+            ),
+            dataStore
+        )
+        val ocrFallback = MlKitOcrImageTranscriber(FakeBundledOcrEngine(available = true))
+
+        val outcome = SortingWorker.executePipeline(
+            note = dao.byId(noteId)!!,
+            capabilityProbe = probe,
+            transcriber = FakeTranscriber(),
+            platformTranscriber = FakeTranscriber(),
+            nullTranscriber = NullTranscriber,
+            summarizer = NanoSummarizer(promptClient),
+            extractor = NanoActionExtractor(promptClient),
+            bucketer = NanoBucketer(promptClient),
+            dao = dao,
+            imageTranscriber = NanoImageTranscriber(promptClient, ocrFallback),
+            fallbackImageTranscriber = ocrFallback,
+            nullImageTranscriber = NullImageTranscriber
+        )
+
+        val status = outcome.updatedNote.stageStatus
+        assertTrue("Expected image_transcribe_nudge:1 in $status", status.contains("image_transcribe_nudge:1"))
+        assertTrue("Expected summarize_nudge:1 in $status", status.contains("summarize_nudge:1"))
+        assertTrue("Expected actions_nudge:1 in $status", status.contains("actions_nudge:1"))
+        assertTrue("Expected bucket_nudge:1 in $status", status.contains("bucket_nudge:1"))
+        assertEquals("Quarterly Taxes", outcome.updatedNote.title)
+        assertEquals("FULL", outcome.updatedNote.tierUsed)
+        assertEquals(NoteStatus.SORTED.name, outcome.updatedNote.status)
+    }
 }

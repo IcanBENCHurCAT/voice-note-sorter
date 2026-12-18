@@ -258,7 +258,7 @@ class GenerativeAiTest {
             assertEquals(1, fallback.calls)
         }
 
-        // Unparseable / blank responses also fall back to heuristic
+        // Unparseable / blank responses also fall back to heuristic (blank retries once via nudge)
         for (badOutput in listOf("", "   ", "Just a random sentence without labels.", "Title: Only title")) {
             val client = FakeGenAiPromptClient(
                 currentStatus = CapabilityStatus.AVAILABLE,
@@ -267,10 +267,12 @@ class GenerativeAiTest {
             val fallback = FakeSummarizer(result = fallbackResult)
             val summarizer = NanoSummarizer(promptClient = client, fallback = fallback)
 
-            val (result, tier) = summarizer.summarizeWithTier("Transcript needing summary.")
-            assertEquals(Tier.CORE, tier)
-            assertEquals(fallbackResult, result)
-            assertEquals(1, client.generateCalls)
+            val outcome = summarizer.summarizeWithOutcome("Transcript needing summary.")
+            assertEquals(Tier.CORE, outcome.tier)
+            assertEquals(fallbackResult, outcome.value)
+            val expectedCalls = if (badOutput.isBlank()) 2 else 1
+            assertEquals(expectedCalls, client.generateCalls)
+            assertEquals(if (badOutput.isBlank()) 1 else 0, outcome.nudgeCount)
             assertEquals(1, fallback.calls)
         }
     }
@@ -896,5 +898,99 @@ class GenerativeAiTest {
         assertEquals("", result)
         assertEquals(Tier.CORE, tier)
         assertEquals(0, client.generateCalls)
+    }
+
+    @Test
+    fun nanoStages_blankThenValid_recoversAtTierFullWithSingleNudgeRetry() = runTest {
+        // 1. Summarizer
+        var sumCalls = 0
+        val sumClient = FakeGenAiPromptClient(
+            currentStatus = CapabilityStatus.AVAILABLE,
+            responder = {
+                sumCalls++
+                if (sumCalls == 1) "   \n " else "Title: Recovered Note\nSummary: Recovered after nudge."
+            }
+        )
+        val sumFallback = FakeSummarizer()
+        val sumOutcome = NanoSummarizer(sumClient, sumFallback).summarizeWithOutcome("Buy milk tomorrow.")
+        assertEquals(Tier.FULL, sumOutcome.tier)
+        assertEquals(1, sumOutcome.nudgeCount)
+        assertEquals("Recovered Note", sumOutcome.value.title)
+        assertEquals(2, sumClient.generateCalls)
+        assertEquals(0, sumFallback.calls)
+        assertTrue(sumClient.textRequests[1].prompt.contains(EMPTY_GENERATION_NUDGE_INSTRUCTION))
+
+        // 2. ActionExtractor (empty fenced block counts as blank and triggers single nudge)
+        var actCalls = 0
+        val actClient = FakeGenAiPromptClient(
+            currentStatus = CapabilityStatus.AVAILABLE,
+            responder = {
+                actCalls++
+                if (actCalls == 1) "```\n\n```" else "ACTION: Buy milk | DUE: tomorrow"
+            }
+        )
+        val actFallback = FakeActionExtractor()
+        val actOutcome = NanoActionExtractor(actClient, actFallback, fixedClock)
+            .extractWithOutcome("Buy milk tomorrow.")
+        assertEquals(Tier.FULL, actOutcome.tier)
+        assertEquals(1, actOutcome.nudgeCount)
+        assertEquals(listOf("Buy milk"), actOutcome.value.map { it.text })
+        assertEquals(2, actClient.generateCalls)
+        assertEquals(0, actFallback.calls)
+        assertTrue(actClient.textRequests[1].prompt.contains(EMPTY_GENERATION_NUDGE_INSTRUCTION))
+
+        // 3. Bucketer
+        var bucketCalls = 0
+        val bucketClient = FakeGenAiPromptClient(
+            currentStatus = CapabilityStatus.AVAILABLE,
+            responder = {
+                bucketCalls++
+                if (bucketCalls == 1) "" else "BUCKET: TASK\nTAGS: groceries"
+            }
+        )
+        val bucketFallback = FakeBucketer()
+        val bucketOutcome = NanoBucketer(bucketClient, bucketFallback)
+            .assignWithOutcome("Buy milk tomorrow.", defaultProfile)
+        assertEquals(Tier.FULL, bucketOutcome.tier)
+        assertEquals(1, bucketOutcome.nudgeCount)
+        assertEquals("TASK", bucketOutcome.value.bucketKind)
+        assertEquals(listOf("groceries"), bucketOutcome.value.tags)
+        assertEquals(2, bucketClient.generateCalls)
+        assertEquals(0, bucketFallback.calls)
+        assertTrue(bucketClient.textRequests[1].prompt.contains(EMPTY_GENERATION_NUDGE_INSTRUCTION))
+    }
+
+    @Test
+    fun nanoStages_blankTwiceDemotesOnce_andBusyOnNudgePropagates() = runTest {
+        val alwaysBlankClient = FakeGenAiPromptClient(
+            currentStatus = CapabilityStatus.AVAILABLE,
+            response = "  "
+        )
+        val actFallback = FakeActionExtractor(items = listOf(ExtractedAction("Fallback task")))
+        val actOutcome = NanoActionExtractor(alwaysBlankClient, actFallback, fixedClock)
+            .extractWithOutcome("Call Sam")
+        assertEquals(Tier.CORE, actOutcome.tier)
+        assertEquals(1, actOutcome.nudgeCount)
+        assertEquals(2, alwaysBlankClient.generateCalls)
+        assertEquals(1, actFallback.calls)
+        assertEquals(listOf("Fallback task"), actOutcome.value.map { it.text })
+
+        var nudgeBusyCalls = 0
+        val busyOnNudgeClient = FakeGenAiPromptClient(
+            currentStatus = CapabilityStatus.AVAILABLE,
+            responder = {
+                nudgeBusyCalls++
+                if (nudgeBusyCalls == 1) "" else throw CapabilityBusyException()
+            }
+        )
+        val sumFallback = FakeSummarizer()
+        try {
+            NanoSummarizer(busyOnNudgeClient, sumFallback).summarize("Call Sam")
+            fail("Expected CapabilityBusyException when nudge retry hits BUSY/quota")
+        } catch (_: CapabilityBusyException) {
+            // Expected
+        }
+        assertEquals(2, busyOnNudgeClient.generateCalls)
+        assertEquals(0, sumFallback.calls)
     }
 }
