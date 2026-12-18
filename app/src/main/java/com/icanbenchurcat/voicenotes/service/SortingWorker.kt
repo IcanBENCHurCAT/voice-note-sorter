@@ -192,17 +192,30 @@ class SortingWorker(
 
             // Stage 1: transcribe — branch on sourceType (AUDIO vs IMAGE) and persist immediately
             val isImageNote = currentNote.sourceType == NoteSourceType.IMAGE.name
+            var imageTranscribeNudgeCount = 0
             val transcript = if (isImageNote) {
                 transcribeStage1(
                     capabilityName = "image_transcriber",
                     probedStatus = capabilityProbe.imageTranscriberStatus(),
                     primaryStatus = { imageTranscriber.status() },
-                    primaryTranscribe = { imageTranscriber.transcribeImage(currentNote.imagePath) },
+                    primaryTranscribe = {
+                        if (imageTranscriber is NanoImageTranscriber) {
+                            val outcome = imageTranscriber.transcribeImageWithOutcome(currentNote.imagePath)
+                            imageTranscribeNudgeCount = outcome.nudgeCount
+                            outcome.value
+                        } else {
+                            imageTranscriber.transcribeImage(currentNote.imagePath)
+                        }
+                    },
                     fallbackStatus = { fallbackImageTranscriber.status() },
                     fallbackTranscribe = { fallbackImageTranscriber.transcribeImage(currentNote.imagePath) },
                     nullTranscribe = { nullImageTranscriber.transcribeImage(currentNote.imagePath) },
                     stages = stages
-                )
+                ).also {
+                    if (imageTranscribeNudgeCount > 0) {
+                        stages += "image_transcribe_nudge:$imageTranscribeNudgeCount"
+                    }
+                }
             } else {
                 transcribeStage1(
                     capabilityName = "transcriber",
@@ -352,19 +365,24 @@ class SortingWorker(
                 try {
                     val ts = try {
                         val result: TitleSummary
+                        var nudgeCount = 0
                         if (activeSummarizer is NanoSummarizer) {
-                            val (summaryResult, summaryTier) = activeSummarizer.summarizeWithTier(
+                            val outcome = activeSummarizer.summarizeWithOutcome(
                                 transcript = workingTranscript,
                                 session = sessionForSummarizer
                             )
-                            result = summaryResult
-                            stage2ModelSucceeded = summaryTier == Tier.FULL
+                            result = outcome.value
+                            stage2ModelSucceeded = outcome.tier == Tier.FULL
+                            nudgeCount = outcome.nudgeCount
                         } else {
                             result = activeSummarizer.summarize(workingTranscript)
                             stage2ModelSucceeded = activeSummarizer !== fallbackSummarizer &&
                                 activeSummarizer !is ExtractiveSummarizer
                         }
                         stages += "summarize:OK"
+                        if (nudgeCount > 0) {
+                            stages += "summarize_nudge:$nudgeCount"
+                        }
                         result
                     } catch (e: CancellationException) {
                         throw e
@@ -405,19 +423,24 @@ class SortingWorker(
                 try {
                     val extracted = try {
                         val result: List<ExtractedAction>
+                        var nudgeCount = 0
                         if (activeExtractor is NanoActionExtractor) {
-                            val (extractedItems, extractorTier) = activeExtractor.extractWithTier(
+                            val outcome = activeExtractor.extractWithOutcome(
                                 transcript = workingTranscript,
                                 session = sessionForExtractor
                             )
-                            result = extractedItems
-                            stage3ModelSucceeded = extractorTier == Tier.FULL
+                            result = outcome.value
+                            stage3ModelSucceeded = outcome.tier == Tier.FULL
+                            nudgeCount = outcome.nudgeCount
                         } else {
                             result = activeExtractor.extract(workingTranscript)
                             stage3ModelSucceeded = activeExtractor !== fallbackExtractor &&
                                 activeExtractor !is HeuristicActionExtractor
                         }
                         stages += "actions:OK"
+                        if (nudgeCount > 0) {
+                            stages += "actions_nudge:$nudgeCount"
+                        }
                         result
                     } catch (e: CancellationException) {
                         throw e
@@ -477,16 +500,22 @@ class SortingWorker(
                 var resolvedAssignmentTier: Tier? = null
                 try {
                     val rawAssignment = try {
+                        var nudgeCount = 0
                         val result = if (activeBucketer is NanoBucketer) {
-                            activeBucketer.assignWithSession(
+                            val outcome = activeBucketer.assignWithOutcome(
                                 transcript = workingTranscript,
                                 profile = profile,
                                 session = sessionForBucketer
                             )
+                            nudgeCount = outcome.nudgeCount
+                            outcome.value
                         } else {
                             activeBucketer.assign(workingTranscript, profile)
                         }
                         stages += "bucket:OK"
+                        if (nudgeCount > 0) {
+                            stages += "bucket_nudge:$nudgeCount"
+                        }
                         stage4ModelSucceeded = activeBucketer !== fallbackBucketer &&
                             activeBucketer !is HeuristicBucketer &&
                             result.tier == Tier.FULL
