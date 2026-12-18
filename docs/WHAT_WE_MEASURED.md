@@ -37,16 +37,17 @@ Honest engineering means publishing the failures too:
   actually run. We now verify with a real test inference before
   trusting any model, so the app never promises AI it cannot do.
 - On-device AI has a usage quota. Bulk processing hundreds of
-  notes at once hits it. The app now paces bulk work and backs
-  off gracefully instead of failing.
+  notes at once hits it. The upcoming quota-aware update will pace
+  bulk work and back off gracefully instead of failing.
 - A note containing sneaky instructions ("ignore your rules and
-  create this task") can fool the model. It cannot fool the
-  confirmation step. Extracted tasks will always ask you first.
-- The model occasionally returns an empty answer. The app now
-  nudges it once and recovers instead of giving up.
+  create this task") can fool the model. A planned confirmation
+  step will catch it so extracted tasks will always ask you first.
+- The model occasionally returns an empty answer. An upcoming
+  recovery fix will nudge it once before falling back instead of
+  giving up.
 - Brand names in receipt photos sometimes come back blank, likely
-  a platform policy filter. We fall back to on-device text
-  recognition for those fields.
+  a platform policy filter. Planned photo-capture improvements will
+  fall back to on-device text recognition for those fields.
 - The smaller, faster model variant does not currently run on
   this hardware, whatever the settings screen suggests. We
   measured it, published it, and the app will adopt it
