@@ -125,6 +125,33 @@ class NoteDetailVisualCraftTest {
     }
 
     @Test
+    fun noteDetail_developerModeEnabled_formatsLowConfidenceAsPlainLanguage() {
+        val note = Note(
+            id = 15L,
+            createdAtEpochMs = 1000L,
+            audioPath = "",
+            title = "Low confidence bucket note",
+            transcript = "Check ambiguous filing",
+            bucketKind = "INBOX",
+            tierUsed = "CORE",
+            stageStatus = "transcribe:OK,bucket:LOW_CONFIDENCE",
+            status = NoteStatus.NEEDS_REVIEW.name
+        )
+
+        composeTestRule.setContent {
+            NoteDetailScreen(
+                note = note,
+                isDeveloperModeEnabled = true,
+                onConfirmOrChangeBucket = {}
+            )
+        }
+
+        composeTestRule.onNodeWithText("Processing status").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("Bucket: Needs confirmation").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("Bucket: LOW_CONFIDENCE").assertDoesNotExist()
+    }
+
+    @Test
     fun noteDetail_topBarActions_shareAndOverflowDelete() {
         val note = Note(
             id = 20L,

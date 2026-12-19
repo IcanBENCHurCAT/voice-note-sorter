@@ -74,6 +74,23 @@ class NoteCardFormattingTest {
     }
 
     @Test
+    fun formatPipelineStageStatusLabel_mapsRawEnumsAndPreservesCounts() {
+        assertEquals("OK", NoteCardFormatting.formatPipelineStageStatusLabel("OK"))
+        assertEquals("Needs confirmation", NoteCardFormatting.formatPipelineStageStatusLabel("LOW_CONFIDENCE"))
+        assertEquals("Needs confirmation", NoteCardFormatting.formatPipelineStageStatusLabel(" low_confidence "))
+        assertEquals("Skipped", NoteCardFormatting.formatPipelineStageStatusLabel("SKIPPED"))
+        assertEquals("Default", NoteCardFormatting.formatPipelineStageStatusLabel("DEFAULT"))
+        assertEquals("Busy", NoteCardFormatting.formatPipelineStageStatusLabel("BUSY"))
+        assertEquals("Failed", NoteCardFormatting.formatPipelineStageStatusLabel("FAILED"))
+        assertEquals("1", NoteCardFormatting.formatPipelineStageStatusLabel("1"))
+        assertEquals("Model Busy", NoteCardFormatting.formatPipelineStageStatusLabel("MODEL_BUSY"))
+        assertEquals("", NoteCardFormatting.formatPipelineStageStatusLabel("  "))
+        assertEquals(true, NoteCardFormatting.isPipelineStageNeedsAttention("LOW_CONFIDENCE"))
+        assertEquals(false, NoteCardFormatting.isPipelineStageNeedsAttention("FAILED"))
+        assertEquals(false, NoteCardFormatting.isPipelineStageNeedsAttention("OK"))
+    }
+
+    @Test
     fun collapseTags_lessThanOrEqualToMax_returnsAllTagsAndZeroOverflow() {
         val (emptyTags, emptyOverflow) = NoteCardFormatting.collapseTags(emptyList(), maxVisible = 3)
         assertEquals(emptyList<String>(), emptyTags)

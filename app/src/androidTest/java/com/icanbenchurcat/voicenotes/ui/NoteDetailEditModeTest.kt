@@ -165,9 +165,11 @@ class NoteDetailEditModeTest {
         composeTestRule.onNodeWithContentDescription("Edit note").performClick()
         composeTestRule.waitForIdle()
 
-        // Edit fields at the top are revealed automatically
+        // Edit fields at the top are revealed automatically; Bucket heading appears and non-edit telemetry hides
         composeTestRule.onNodeWithContentDescription("Edit title input").assertIsDisplayed()
         composeTestRule.onNodeWithContentDescription("Edit transcript input").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Bucket").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("Processing status").assertDoesNotExist()
     }
 
     @Test
