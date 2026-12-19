@@ -204,4 +204,23 @@ class TasksScreenTest {
         composeTestRule.onNodeWithText("Buy copper wire").assertIsDisplayed()
         composeTestRule.onNodeWithText("Call electrician").assertDoesNotExist()
     }
+
+    @Test
+    fun tasksScreen_whenEmpty_hidesFilterChipsAndShowsPolishedEmptyState() {
+        composeTestRule.setContent {
+            TasksScreen(
+                tasks = emptyList(),
+                onToggleDone = { _, _ -> },
+                onOpenNote = {}
+            )
+        }
+
+        composeTestRule.onNodeWithText("All (0)").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Open (0)").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Completed (0)").assertDoesNotExist()
+        composeTestRule.onNodeWithText("No tasks yet").assertIsDisplayed()
+        composeTestRule.onNodeWithText(
+            "Action items extracted from voice and photo notes will appear here. Tap Record for a voice note, or tap the camera button to scan a handwritten list or receipt."
+        ).assertIsDisplayed()
+    }
 }
