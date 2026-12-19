@@ -84,7 +84,7 @@
     <string name="cap_transcription_name">Voice Transcription</string>
     <string name="cap_transcription_desc">Turns your voice recordings into searchable text right on your device.</string>
     <string name="cap_transcription_unavailable_reason">Offline speech recognition isn\'t available on this device yet. You can still record, play back, and file notes manually.</string>
-    <string name="cap_summarization_name">Note Summarisation</string>
+    <string name="cap_summarization_name">Note Summarization</string>
     <string name="cap_summarization_desc">Writes short titles and key takeaways for your notes automatically on your device.</string>
     <string name="cap_summarization_unavailable_reason">Automatic summaries require built-in AI support on this phone, which isn\'t active right now.</string>
     <string name="cap_action_extraction_name">Action Item Extraction</string>
@@ -97,7 +97,7 @@
     <string name="action_download_model">Download AI feature</string>
     <string name="cd_download_model_for_capability">Download AI feature for %1$s</string>
     <string name="cap_shared_model_title">One download enables both features</string>
-    <string name="cap_shared_model_body">Note Summarisation and Action Item Extraction share one offline AI download. Downloading it once enables both—everything stays on your device.</string>
+    <string name="cap_shared_model_body">Note Summarization and Action Item Extraction share one offline AI download. Downloading it once enables both—everything stays on your device.</string>
     <string name="cap_downloadable_reason">Ready to download locally for offline use on this device.</string>
     <string name="cap_downloading_reason">Downloading offline AI feature in the background…</string>
     <string name="cap_busy_reason">On-device AI is temporarily busy and will retry automatically.</string>

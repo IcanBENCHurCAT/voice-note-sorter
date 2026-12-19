@@ -77,7 +77,7 @@ class SettingsScreenTest {
             .assertIsDisplayed()
             .assertHasNoClickAction()
 
-        composeTestRule.onNodeWithText("Note Summarisation").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Note Summarization").assertIsDisplayed()
         composeTestRule.onNodeWithTag("settings_list").performScrollToNode(hasText("Action Item Extraction"))
         composeTestRule.onNodeWithText("Action Item Extraction").assertIsDisplayed()
 
@@ -217,8 +217,8 @@ class SettingsScreenTest {
 
         // Scoped accessible download buttons >= 48dp tall
         composeTestRule.onNodeWithTag("settings_list")
-            .performScrollToNode(hasContentDescription("Download AI feature for Note Summarisation"))
-        composeTestRule.onNodeWithContentDescription("Download AI feature for Note Summarisation")
+            .performScrollToNode(hasContentDescription("Download AI feature for Note Summarization"))
+        composeTestRule.onNodeWithContentDescription("Download AI feature for Note Summarization")
             .assertIsDisplayed()
             .assertHeightIsAtLeast(48.dp)
             .performClick()
