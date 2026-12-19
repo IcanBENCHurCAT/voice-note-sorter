@@ -39,6 +39,7 @@
     <string name="edit_tags_label">Tags</string>
     <string name="edit_add_tag_label">Add tag</string>
     <string name="action_add_tag">Add</string>
+    <string name="edit_bucket_label">Bucket</string>
     <string name="share_sheet_title">Share note</string>
     <string name="action_manage_buckets">Manage buckets</string>
     <string name="dialog_manage_buckets_title">Manage Buckets</string>
