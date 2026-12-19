@@ -72,7 +72,7 @@ class DebugSeedInstrumentedTest {
         composeRule.onNodeWithText("No voice notes yet")
             .assertIsDisplayed()
         composeRule.onNodeWithText(
-            "Tap Record to capture a thought. Everything stays private on this device and sorts automatically into Notes and Tasks."
+            "Tap Record for a voice note, or tap the camera button to scan a handwritten list or receipt. Everything stays private on this device and sorts automatically into Notes and Tasks."
         ).assertIsDisplayed()
 
         // Verify Developer options is inside the TopAppBar (not an emoji top strip)

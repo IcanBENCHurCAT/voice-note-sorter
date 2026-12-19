@@ -9,7 +9,7 @@
     <string name="action_record">Record</string>
     <string name="cd_stop_record_fab">Stop active recording</string>
     <string name="empty_notes_title">No voice notes yet</string>
-    <string name="empty_notes_description">Tap Record to capture a thought. Everything stays private on this device and sorts automatically into Notes and Tasks.</string>
+    <string name="empty_notes_description">Tap Record for a voice note, or tap the camera button to scan a handwritten list or receipt. Everything stays private on this device and sorts automatically into Notes and Tasks.</string>
     <string name="cd_widget_record">Record a note</string>
     <string name="cd_note_meta">Filed as %1$s, %2$s</string>
     <string name="cd_note_bucket">Filed as %1$s</string>
@@ -39,6 +39,7 @@
     <string name="edit_tags_label">Tags</string>
     <string name="edit_add_tag_label">Add tag</string>
     <string name="action_add_tag">Add</string>
+    <string name="edit_bucket_label">Bucket</string>
     <string name="share_sheet_title">Share note</string>
     <string name="action_manage_buckets">Manage buckets</string>
     <string name="dialog_manage_buckets_title">Manage Buckets</string>
@@ -59,7 +60,10 @@
     <string name="error_empty_bucket_name">Bucket name cannot be empty</string>
     <string name="tab_notes">Notes</string>
     <string name="tab_tasks">Tasks</string>
-    <string name="tasks_empty_state">No tasks yet. Action items extracted from voice notes will appear here.</string>
+    <string name="tasks_empty_title">No tasks yet</string>
+    <string name="tasks_empty_state">Action items extracted from voice and photo notes will appear here. Tap Record for a voice note, or tap the camera button to scan a handwritten list or receipt.</string>
+    <string name="tasks_filter_empty_active">No open tasks.</string>
+    <string name="tasks_filter_empty_completed">No completed tasks.</string>
     <string name="tasks_filter_all">All</string>
     <string name="tasks_filter_active">Open</string>
     <string name="tasks_filter_completed">Completed</string>
@@ -80,7 +84,7 @@
     <string name="cap_transcription_name">Voice Transcription</string>
     <string name="cap_transcription_desc">Turns your voice recordings into searchable text right on your device.</string>
     <string name="cap_transcription_unavailable_reason">Offline speech recognition isn\'t available on this device yet. You can still record, play back, and file notes manually.</string>
-    <string name="cap_summarization_name">Note Summarisation</string>
+    <string name="cap_summarization_name">Note Summarization</string>
     <string name="cap_summarization_desc">Writes short titles and key takeaways for your notes automatically on your device.</string>
     <string name="cap_summarization_unavailable_reason">Automatic summaries require built-in AI support on this phone, which isn\'t active right now.</string>
     <string name="cap_action_extraction_name">Action Item Extraction</string>
@@ -93,7 +97,7 @@
     <string name="action_download_model">Download AI feature</string>
     <string name="cd_download_model_for_capability">Download AI feature for %1$s</string>
     <string name="cap_shared_model_title">One download enables both features</string>
-    <string name="cap_shared_model_body">Note Summarisation and Action Item Extraction share one offline AI download. Downloading it once enables both—everything stays on your device.</string>
+    <string name="cap_shared_model_body">Note Summarization and Action Item Extraction share one offline AI download. Downloading it once enables both—everything stays on your device.</string>
     <string name="cap_downloadable_reason">Ready to download locally for offline use on this device.</string>
     <string name="cap_downloading_reason">Downloading offline AI feature in the background…</string>
     <string name="cap_busy_reason">On-device AI is temporarily busy and will retry automatically.</string>

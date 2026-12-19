@@ -22,7 +22,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
@@ -1023,18 +1025,19 @@ fun NoteDetailScreen(
         }
     ) { innerPadding ->
         val layoutDirection = LocalLayoutDirection.current
-        val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(top = innerPadding.calculateTopPadding())
+                .navigationBarsPadding()
+                .imePadding()
                 .clipToBounds()
                 .verticalScroll(scrollState)
                 .padding(
                     start = 16.dp + innerPadding.calculateStartPadding(layoutDirection),
                     end = 16.dp + innerPadding.calculateEndPadding(layoutDirection),
                     top = 16.dp,
-                    bottom = 16.dp + maxOf(innerPadding.calculateBottomPadding(), navBarBottom)
+                    bottom = 24.dp
                 )
                 .testTag("note_detail_content")
         ) {
@@ -1126,6 +1129,13 @@ fun NoteDetailScreen(
                     kind to NoteCardFormatting.formatBucketDisplayName(kind)
                 }
             }
+        }
+        if (isEditing && effectiveBuckets.isNotEmpty()) {
+            Text(
+                text = stringResource(R.string.edit_bucket_label),
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.padding(top = 12.dp)
+            )
         }
         if (effectiveBuckets.isNotEmpty()) {
             FlowRow(
@@ -1403,13 +1413,13 @@ fun NoteDetailScreen(
                 }
             }
         }
-        if (note.sourceType != NoteSourceType.IMAGE.name && (hasAudioFile || note.audioPath.isNotBlank())) {
+        if (!isEditing && note.sourceType != NoteSourceType.IMAGE.name && (hasAudioFile || note.audioPath.isNotBlank())) {
             AudioPlaybackControl(
                 audioPlaybackState = audioPlaybackState,
                 modifier = Modifier.padding(top = 16.dp)
             )
         }
-        if (isDeveloperModeEnabled && note.stageStatus.isNotBlank()) {
+        if (!isEditing && isDeveloperModeEnabled && note.stageStatus.isNotBlank()) {
             val stages = remember(note.stageStatus) {
                 NoteCardFormatting.formatPipelineStages(note.stageStatus)
             }
@@ -1427,11 +1437,14 @@ fun NoteDetailScreen(
                 stages.forEach { (stage, status) ->
                     val isSuccess = status == "OK"
                     val isSkipped = status == "SKIPPED" || status == "DEFAULT"
+                    val isNeedsAttention = NoteCardFormatting.isPipelineStageNeedsAttention(status)
+                    val displayStatus = NoteCardFormatting.formatPipelineStageStatusLabel(status)
                     val (containerColor, labelColor) = when {
                         isSuccess -> Pair(
                             MaterialTheme.colorScheme.primaryContainer,
                             MaterialTheme.colorScheme.onPrimaryContainer
                         )
+                        isNeedsAttention -> needsReviewBadgeColorTokens(MaterialTheme.colorScheme)
                         isSkipped -> Pair(
                             MaterialTheme.colorScheme.surfaceVariant,
                             MaterialTheme.colorScheme.outline
@@ -1443,7 +1456,7 @@ fun NoteDetailScreen(
                     }
                     SuggestionChip(
                         onClick = {},
-                        label = { Text("$stage: $status", style = MaterialTheme.typography.labelSmall) },
+                        label = { Text("$stage: $displayStatus", style = MaterialTheme.typography.labelSmall) },
                         colors = SuggestionChipDefaults.suggestionChipColors(
                             containerColor = containerColor,
                             labelColor = labelColor
