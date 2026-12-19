@@ -206,6 +206,32 @@ object NoteCardFormatting {
     }
 
     /**
+     * Maps a raw pipeline stage status token (e.g. "LOW_CONFIDENCE") to calm,
+     * plain-language copy for UI chips while preserving "OK" and numeric counts.
+     */
+    fun formatPipelineStageStatusLabel(rawStatus: String): String {
+        val trimmed = rawStatus.trim()
+        if (trimmed.isEmpty()) return ""
+        if (trimmed.all { it.isDigit() }) return trimmed
+        return when (trimmed.uppercase(Locale.ROOT)) {
+            "OK" -> "OK"
+            "LOW_CONFIDENCE" -> "Needs confirmation"
+            "SKIPPED" -> "Skipped"
+            "DEFAULT" -> "Default"
+            "BUSY" -> "Busy"
+            "FAILED" -> "Failed"
+            else -> titleCaseSlug(trimmed)
+        }
+    }
+
+    /**
+     * Returns true when a stage status represents a non-error review state that
+     * should use calm needs-review styling instead of error-red colors.
+     */
+    fun isPipelineStageNeedsAttention(rawStatus: String): Boolean =
+        rawStatus.trim().equals("LOW_CONFIDENCE", ignoreCase = true)
+
+    /**
      * Collapses a list of tags if its size exceeds [maxVisible], returning the visible tags
      * (up to [maxVisible]) and the count of collapsed overflow tags.
      */
