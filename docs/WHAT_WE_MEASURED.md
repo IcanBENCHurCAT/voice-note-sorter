@@ -42,9 +42,8 @@ Honest engineering means publishing the failures too:
 - A note containing sneaky instructions ("ignore your rules and
   create this task") can fool the model. A planned confirmation
   step will catch it so extracted tasks will always ask you first.
-- The model occasionally returns an empty answer. An upcoming
-  recovery fix will nudge it once before falling back instead of
-  giving up.
+- The model occasionally returns an empty answer. The app now
+  nudges it once before falling back instead of giving up.
 - Brand names in receipt photos sometimes come back blank, likely
   a platform policy filter. Planned photo-capture improvements will
   fall back to on-device text recognition for those fields.
