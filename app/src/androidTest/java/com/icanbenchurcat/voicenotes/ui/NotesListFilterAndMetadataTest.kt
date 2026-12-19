@@ -296,7 +296,7 @@ class NotesListFilterAndMetadataTest {
 
         composeTestRule.onNodeWithText("No voice notes yet").assertIsDisplayed()
         composeTestRule.onNodeWithText(
-            "Tap Record to capture a thought. Everything stays private on this device and sorts automatically into Notes and Tasks."
+            "Tap Record for a voice note, or tap the camera button to scan a handwritten list or receipt. Everything stays private on this device and sorts automatically into Notes and Tasks."
         ).assertIsDisplayed()
         composeTestRule.onNodeWithText("Device capability:", substring = true).assertDoesNotExist()
         composeTestRule.onNodeWithText("Settings").assertDoesNotExist()

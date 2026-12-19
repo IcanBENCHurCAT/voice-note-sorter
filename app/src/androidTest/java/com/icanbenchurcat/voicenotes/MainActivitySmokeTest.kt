@@ -189,8 +189,8 @@ class MainActivitySmokeTest {
         composeRule.onNodeWithContentDescription("Settings").performClick()
         composeRule.onNodeWithText("Offline AI & Storage").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("Navigate back").performClick()
-        composeRule.onNodeWithText("No tasks yet. Action items extracted from voice notes will appear here.")
-            .assertIsDisplayed()
+        composeRule.onNodeWithText("All (0)").assertDoesNotExist()
+        composeRule.onNodeWithText("No tasks yet").assertIsDisplayed()
     }
 
     @Test
