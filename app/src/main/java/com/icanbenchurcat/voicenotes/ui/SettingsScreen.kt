@@ -23,6 +23,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -90,6 +92,7 @@ fun SettingsScreen(
     onDownloadTranscriber: () -> Unit = {},
     onDownloadSummarizer: () -> Unit = {},
     onDownloadActionExtractor: () -> Unit = {},
+    onManageBuckets: (() -> Unit)? = null,
     topBarActions: @Composable RowScope.() -> Unit = {}
 ) {
     var showEnableRetentionDialog by remember { mutableStateOf(false) }
@@ -251,6 +254,21 @@ fun SettingsScreen(
                 }
             }
 
+            if (onManageBuckets != null) {
+                item {
+                    Text(
+                        text = stringResource(R.string.settings_buckets_heading),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(top = 16.dp, bottom = 4.dp)
+                    )
+                }
+
+                item {
+                    ManageBucketsCard(onClick = onManageBuckets)
+                }
+            }
+
             item {
                 Text(
                     text = stringResource(R.string.storage_heading),
@@ -300,6 +318,50 @@ internal fun shouldShowSharedFoundationModelBanner(uiState: CapabilitySettingsUi
 
 internal fun canDeleteAllNotes(storageStats: StorageStats): Boolean =
     storageStats.noteCount > 0 || storageStats.audioSizeBytes > 0L || storageStats.imageSizeBytes > 0L
+
+@Composable
+fun ManageBucketsCard(onClick: () -> Unit) {
+    val manageBucketsLabel = stringResource(R.string.action_manage_buckets)
+    Card(
+        onClick = onClick,
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 48.dp)
+            .semantics { contentDescription = manageBucketsLabel },
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surface
+        )
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 48.dp)
+                .padding(16.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f).padding(end = 16.dp)) {
+                Text(
+                    text = manageBucketsLabel,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = stringResource(R.string.settings_manage_buckets_subtitle),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
 
 @Composable
 fun SharedFoundationModelBanner() {

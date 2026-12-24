@@ -436,6 +436,23 @@ class NotesListFilterAndMetadataTest {
     }
 
     @Test
+    fun rootTopAppBar_overflowMenu_doesNotDuplicateSettingsItem() {
+        composeTestRule.setContent {
+            RootTopAppBar(
+                onManageBuckets = {},
+                onOpenSettings = {}
+            )
+        }
+
+        composeTestRule.onNodeWithContentDescription("Settings").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("More options").performClick()
+
+        composeTestRule.onNodeWithText("Manage buckets").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Settings").assertDoesNotExist()
+        composeTestRule.onNodeWithContentDescription("Open settings").assertDoesNotExist()
+    }
+
+    @Test
     fun notesList_rendersSearchBarWithLeadingIcon_andScopedTagsDuringNeedsReviewFilter() {
         val reviewNote = Note(
             id = 1L,

@@ -191,18 +191,6 @@ fun RootTopAppBar(
                             .defaultMinSize(minHeight = 48.dp)
                             .semantics { contentDescription = "Manage buckets" }
                     )
-                    if (onOpenSettings != null) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.action_settings)) },
-                            onClick = {
-                                showOverflowMenu = false
-                                onOpenSettings()
-                            },
-                            modifier = Modifier
-                                .defaultMinSize(minHeight = 48.dp)
-                                .semantics { contentDescription = "Open settings" }
-                        )
-                    }
                 }
             }
         }
