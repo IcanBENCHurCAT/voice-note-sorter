@@ -290,7 +290,7 @@ class SettingsScreenTest {
         val devAction = composeTestRule.onNodeWithContentDescription("Developer options")
         devAction.assertIsDisplayed().assertHeightIsAtLeast(48.dp)
 
-        val titleBounds = composeTestRule.onNodeWithText("Offline AI & Storage").fetchSemanticsNode().boundsInRoot
+        val titleBounds = composeTestRule.onNodeWithText("Settings").fetchSemanticsNode().boundsInRoot
         val actionBounds = devAction.fetchSemanticsNode().boundsInRoot
         // Action icon shares the TopAppBar row with the title (vertical centers align)
         val titleCenterY = (titleBounds.top + titleBounds.bottom) / 2f
@@ -353,5 +353,46 @@ class SettingsScreenTest {
             "Expected >= ${minClearancePx}px clearance below Developer options subtitle for nav bar + 24dp padding, got ${actualClearancePx}px",
             actualClearancePx >= minClearancePx - 1f
         )
+    }
+
+    @Test
+    fun settingsScreen_displaysSettingsTitle_andInvokesManageBucketsWhenTapped() {
+        var manageBucketsClicked = false
+
+        composeTestRule.setContent {
+            SettingsScreen(
+                uiState = CapabilitySettingsUiState(tier = Tier.CORE),
+                onBack = {},
+                onManageBuckets = { manageBucketsClicked = true }
+            )
+        }
+
+        composeTestRule.onNodeWithText("Settings").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Offline AI & Storage").assertDoesNotExist()
+
+        composeTestRule.onNodeWithTag("settings_list")
+            .performScrollToNode(hasText("Manage buckets"))
+        composeTestRule.onNodeWithText("Buckets").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Rename, add, or organize custom note buckets").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("Manage buckets")
+            .assertIsDisplayed()
+            .assertHeightIsAtLeast(48.dp)
+            .performClick()
+
+        assertTrue(manageBucketsClicked)
+    }
+
+    @Test
+    fun settingsScreen_hidesBucketsSectionWhenCallbackOmitted() {
+        composeTestRule.setContent {
+            SettingsScreen(
+                uiState = CapabilitySettingsUiState(tier = Tier.CORE),
+                onBack = {}
+            )
+        }
+
+        composeTestRule.onNodeWithText("Settings").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Buckets").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Manage buckets").assertDoesNotExist()
     }
 }

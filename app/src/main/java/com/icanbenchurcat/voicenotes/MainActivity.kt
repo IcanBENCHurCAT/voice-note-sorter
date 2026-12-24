@@ -629,6 +629,7 @@ class MainActivity : ComponentActivity() {
                                                     refreshStorageStats()
                                                 }
                                             },
+                                            onManageBuckets = { showBucketManagementDialog = true },
                                             topBarActions = developerTopBarAction
                                         )
                                     }
