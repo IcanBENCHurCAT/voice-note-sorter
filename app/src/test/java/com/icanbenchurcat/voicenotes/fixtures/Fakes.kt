@@ -326,7 +326,8 @@ class InMemoryFakeNoteDao : NoteDao {
                     text = action.text,
                     dueAtEpochMs = action.dueAtEpochMs,
                     done = action.done,
-                    noteTitle = noteTitle
+                    noteTitle = noteTitle,
+                    person = action.person
                 )
             }.sortedWith(compareBy<ActionItemWithNote> { it.done }.thenByDescending { it.id })
         }

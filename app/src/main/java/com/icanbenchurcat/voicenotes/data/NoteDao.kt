@@ -93,7 +93,7 @@ interface NoteDao {
     @Query(
         """
         SELECT action_items.id, action_items.noteId, action_items.text, action_items.dueAtEpochMs,
-               action_items.done, COALESCE(notes.title, '') AS noteTitle
+               action_items.done, COALESCE(notes.title, '') AS noteTitle, action_items.person
         FROM action_items
         LEFT JOIN notes ON action_items.noteId = notes.id
         ORDER BY action_items.done ASC, action_items.id DESC

@@ -20,6 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -109,6 +110,46 @@ fun ActionDueDateBadge(
             color = MaterialTheme.colorScheme.primary,
             modifier = modifier.padding(top = 2.dp)
         )
+    }
+}
+
+/**
+ * Compact chip displaying the person associated with an action item.
+ * Renders nothing when [person] is null or blank so tasks without a person
+ * remain visually unchanged.
+ */
+@Composable
+fun ActionPersonChip(
+    person: String?,
+    modifier: Modifier = Modifier
+) {
+    val trimmed = person?.trim().orEmpty()
+    if (trimmed.isEmpty()) return
+    val personDesc = stringResource(R.string.cd_action_person, trimmed)
+    Surface(
+        shape = MaterialTheme.shapes.small,
+        color = MaterialTheme.colorScheme.tertiaryContainer,
+        modifier = modifier
+            .padding(top = 4.dp)
+            .semantics { contentDescription = personDesc }
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Default.Person,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                modifier = Modifier.size(13.dp)
+            )
+            Text(
+                text = trimmed,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onTertiaryContainer
+            )
+        }
     }
 }
 

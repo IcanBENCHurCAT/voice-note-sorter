@@ -473,7 +473,8 @@ class SortingWorker(
                                 noteId = currentNote.id,
                                 text = item.text,
                                 dueAtEpochMs = item.dueAtEpochMs,
-                                done = existing?.done ?: false
+                                done = existing?.done ?: false,
+                                person = item.person
                             )
                         }
                         dao?.deleteActionsForNote(currentNote.id)

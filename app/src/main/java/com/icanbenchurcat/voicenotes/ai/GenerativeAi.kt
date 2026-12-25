@@ -131,7 +131,9 @@ data class StructuredActionItem(
     @Guide(description = "Concise description of the concrete task or action item")
     val text: String = "",
     @Guide(description = "Date or time phrase mentioned for when this action is due, or null if none")
-    val duePhrase: String? = null
+    val duePhrase: String? = null,
+    @Guide(description = "Name of the person associated with this task, or null if none")
+    val person: String? = null
 )
 
 @Generable(description = "List of concrete action items extracted from a voice note transcript")
@@ -1270,22 +1272,35 @@ class NanoActionExtractor(
             "^(?:[-*]|\\d+[.)])?\\s*(?:\\*\\*)?ACTION(?:\\*\\*)?\\s*:\\s*(?:\\*\\*)?\\s*(.+)$",
             RegexOption.IGNORE_CASE
         )
-        private val dueSplitRegex = Regex(
-            "\\s*\\|\\s*(?:\\*\\*)?DUE(?:\\*\\*)?\\s*:\\s*(?:\\*\\*)?\\s*",
+        private val dueFieldRegex = Regex(
+            "^(?:\\*\\*)?DUE(?:\\*\\*)?\\s*:\\s*(?:\\*\\*)?\\s*(.*)$",
             RegexOption.IGNORE_CASE
         )
+        private val personFieldRegex = Regex(
+            "^(?:\\*\\*)?PERSON(?:\\*\\*)?\\s*:\\s*(?:\\*\\*)?\\s*(.*)$",
+            RegexOption.IGNORE_CASE
+        )
+        private val pipeSplitRegex = Regex("\\s*\\|\\s*")
         private val emptyDueTokens = setOf("none", "n/a", "na", "null", "-")
+        private val emptyPersonTokens = setOf("none", "null", "n/a", "na", "unknown", "unspecified")
+
+        internal fun normalizePerson(raw: String?): String? {
+            val cleaned = cleanProseValue(raw.orEmpty())
+            if (cleaned.isBlank()) return null
+            if (cleaned.lowercase(Locale.ROOT) in emptyPersonTokens) return null
+            return cleaned
+        }
 
         internal fun buildStructuredTaskPrompt(): String = buildString {
             appendLine("Extract concrete action items or tasks from this voice note transcript.")
-            appendLine("For each item, set text to the task description and duePhrase to any date/time phrase (or null if none).")
+            appendLine("For each item, set text to the task description, duePhrase to any date/time phrase (or null if none), and person to the name of the person associated with this task (or null if none).")
             append("If there are no action items, return an empty actions list.")
         }
 
         internal fun buildTextTaskPrompt(): String = buildString {
             appendLine("Extract concrete action items or tasks from this voice note transcript.")
             appendLine("Respond with one line per action item using this exact format:")
-            appendLine("ACTION: <task description> | DUE: <date or time phrase from transcript, or NONE>")
+            appendLine("ACTION: <task description> | DUE: <date or time phrase from transcript, or NONE> | PERSON: <person name, or NONE>")
             appendLine("If there are no action items, respond with exactly:")
             append("NONE")
         }
@@ -1300,8 +1315,10 @@ class NanoActionExtractor(
             if (typed.actions.isEmpty()) {
                 return emptyList()
             }
-            val rawPairs = typed.actions.map { item -> item.text to item.duePhrase.orEmpty() }
-            val items = normalizeExtractedActionPairs(rawPairs, clock)
+            val rawTriples = typed.actions.map { item ->
+                Triple(item.text, item.duePhrase.orEmpty(), item.person)
+            }
+            val items = normalizeExtractedActionTriples(rawTriples, clock)
             return if (items.isEmpty()) null else items
         }
 
@@ -1316,7 +1333,7 @@ class NanoActionExtractor(
                 return emptyList()
             }
 
-            val rawPairs = mutableListOf<Pair<String, String>>()
+            val rawTriples = mutableListOf<Triple<String, String, String?>>()
             for (line in cleaned.lines()) {
                 val trimmedLine = line.trim()
                 if (trimmedLine.isEmpty()) continue
@@ -1325,24 +1342,38 @@ class NanoActionExtractor(
                 val payload = match.groupValues[1].trim()
                 if (payload.isEmpty()) continue
 
-                val parts = dueSplitRegex.split(payload, limit = 2)
-                rawPairs += parts[0] to parts.getOrNull(1).orEmpty()
+                val parts = pipeSplitRegex.split(payload)
+                val actionText = parts[0]
+                var dueText = ""
+                var personText: String? = null
+                for (segment in parts.drop(1)) {
+                    val dueMatch = dueFieldRegex.matchEntire(segment)
+                    if (dueMatch != null) {
+                        dueText = dueMatch.groupValues[1]
+                        continue
+                    }
+                    val personMatch = personFieldRegex.matchEntire(segment)
+                    if (personMatch != null) {
+                        personText = personMatch.groupValues[1]
+                    }
+                }
+                rawTriples += Triple(actionText, dueText, personText)
             }
 
-            val items = normalizeExtractedActionPairs(rawPairs, clock)
+            val items = normalizeExtractedActionTriples(rawTriples, clock)
             if (items.isEmpty()) {
                 return null
             }
             return items
         }
 
-        private fun normalizeExtractedActionPairs(
-            pairs: List<Pair<String, String>>,
+        private fun normalizeExtractedActionTriples(
+            triples: List<Triple<String, String, String?>>,
             clock: Clock
         ): List<ExtractedAction> {
             val items = mutableListOf<ExtractedAction>()
             val seenTexts = mutableSetOf<String>()
-            for ((rawText, rawDue) in pairs) {
+            for ((rawText, rawDue, rawPerson) in triples) {
                 val actionText = cleanProseValue(rawText)
                 if (actionText.isBlank() || !seenTexts.add(actionText)) continue
 
@@ -1359,7 +1390,8 @@ class NanoActionExtractor(
 
                 items += ExtractedAction(
                     text = actionText,
-                    dueAtEpochMs = dueAtEpochMs
+                    dueAtEpochMs = dueAtEpochMs,
+                    person = normalizePerson(rawPerson)
                 )
             }
             return items

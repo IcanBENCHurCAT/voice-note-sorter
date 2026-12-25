@@ -2052,4 +2052,50 @@ class SortingWorkerTest {
         assertEquals("FULL", outcome.updatedNote.tierUsed)
         assertEquals(NoteStatus.SORTED.name, outcome.updatedNote.status)
     }
+
+    @Test
+    fun executePipeline_persistsActionPersonOnActionItem_andLeavesNullWhenAbsent() = runTest {
+        val dao = InMemoryFakeNoteDao()
+        val noteId = dao.insert(sampleNote())
+        val promptClient = FakeGenAiPromptClient(
+            currentStatus = CapabilityStatus.AVAILABLE,
+            responder = { prompt ->
+                when {
+                    prompt.startsWith("Summarize") -> "Title: Vendor Followup\nSummary: Follow up with Sam."
+                    prompt.startsWith("Extract concrete action items") -> """
+                        ACTION: Call Sam | DUE: NONE | PERSON: Sam
+                        ACTION: Buy tape | DUE: NONE | PERSON: NONE
+                    """.trimIndent()
+                    prompt.startsWith("Classify") -> "BUCKET: TASK\nTAGS: follow-up"
+                    else -> ""
+                }
+            }
+        )
+        val probe = CapabilityProbe(
+            FakeCapabilityChecker(
+                transcriber = CapabilityStatus.AVAILABLE,
+                summarizer = CapabilityStatus.AVAILABLE,
+                actions = CapabilityStatus.AVAILABLE
+            ),
+            dataStore
+        )
+
+        val outcome = SortingWorker.executePipeline(
+            note = dao.byId(noteId)!!,
+            capabilityProbe = probe,
+            transcriber = FakeTranscriber(result = Transcript("Call Sam and buy tape.", Tier.FULL)),
+            platformTranscriber = FakeTranscriber(),
+            nullTranscriber = NullTranscriber,
+            summarizer = NanoSummarizer(promptClient),
+            extractor = NanoActionExtractor(promptClient),
+            bucketer = NanoBucketer(promptClient),
+            dao = dao
+        )
+
+        assertEquals(2, outcome.extractedActions.size)
+        val persisted = dao.actionsFor(noteId)
+        assertEquals(2, persisted.size)
+        assertEquals("Sam", persisted[0].person)
+        assertEquals(null, persisted[1].person)
+    }
 }

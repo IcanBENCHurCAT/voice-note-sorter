@@ -60,7 +60,11 @@ interface ActionExtractor {
     suspend fun extract(transcript: String): List<ExtractedAction>
 }
 
-data class ExtractedAction(val text: String, val dueAtEpochMs: Long? = null)
+data class ExtractedAction(
+    val text: String,
+    val dueAtEpochMs: Long? = null,
+    val person: String? = null
+)
 
 interface Bucketer {
     suspend fun status(): CapabilityStatus = CapabilityStatus.AVAILABLE

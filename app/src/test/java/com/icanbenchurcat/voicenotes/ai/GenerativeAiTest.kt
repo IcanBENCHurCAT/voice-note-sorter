@@ -993,4 +993,55 @@ class GenerativeAiTest {
         assertEquals(2, busyOnNudgeClient.generateCalls)
         assertEquals(0, sumFallback.calls)
     }
+
+    @Test
+    fun nanoActionExtractor_extractsPerson_andNormalizesSentinelsAndBlankToNull() = runTest {
+        // Structured output path with valid person + sentinel values
+        val structuredClient = FakeGenAiPromptClient(
+            currentStatus = CapabilityStatus.AVAILABLE,
+            structuredOutputAvailable = true,
+            typedResponse = StructuredActionExtraction(
+                actions = listOf(
+                    StructuredActionItem(text = "Call Sarah", duePhrase = "tomorrow", person = "  Sarah  "),
+                    StructuredActionItem(text = "Email contract", duePhrase = null, person = "NONE"),
+                    StructuredActionItem(text = "Pay invoice", duePhrase = null, person = "n/a"),
+                    StructuredActionItem(text = "Book hotel", duePhrase = null, person = "Unknown"),
+                    StructuredActionItem(text = "File receipts", duePhrase = null, person = "unspecified"),
+                    StructuredActionItem(text = "Water plants", duePhrase = null, person = "   ")
+                )
+            )
+        )
+        val structuredActions = NanoActionExtractor(structuredClient, clock = fixedClock)
+            .extract("Call Sarah tomorrow and handle tasks.")
+        assertEquals(6, structuredActions.size)
+        assertEquals("Sarah", structuredActions[0].person)
+        assertNull(structuredActions[1].person)
+        assertNull(structuredActions[2].person)
+        assertNull(structuredActions[3].person)
+        assertNull(structuredActions[4].person)
+        assertNull(structuredActions[5].person)
+
+        // Text fallback path with | PERSON: and sentinel hygiene
+        val textClient = FakeGenAiPromptClient(
+            currentStatus = CapabilityStatus.AVAILABLE,
+            response = """
+                ACTION: Call Dr. Patel | DUE: tomorrow at 2pm | PERSON: Dr. Patel
+                ACTION: Order coffee | DUE: NONE | PERSON: null
+                ACTION: Review slides | PERSON: Alex
+            """.trimIndent()
+        )
+        val textActions = NanoActionExtractor(textClient, clock = fixedClock)
+            .extract("Call Dr. Patel tomorrow at 2pm, order coffee, and review slides with Alex.")
+        assertEquals(3, textActions.size)
+        assertEquals("Dr. Patel", textActions[0].person)
+        assertNotNull(textActions[0].dueAtEpochMs)
+        assertNull(textActions[1].person)
+        assertEquals("Alex", textActions[2].person)
+
+        // HeuristicActionExtractor leaves person = null
+        val heuristicActions = HeuristicActionExtractor(fixedClock)
+            .extract("Remind me to call Sam tomorrow at 2pm.")
+        assertTrue(heuristicActions.isNotEmpty())
+        assertTrue(heuristicActions.all { it.person == null })
+    }
 }
