@@ -10,7 +10,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.WindowInsets
@@ -18,6 +20,7 @@ import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -35,6 +38,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.icanbenchurcat.voicenotes.ai.CapabilityStatus
 import com.icanbenchurcat.voicenotes.ai.Tier
 import com.icanbenchurcat.voicenotes.data.StorageStats
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -374,10 +378,16 @@ class SettingsScreenTest {
             .performScrollToNode(hasText("Manage buckets"))
         composeTestRule.onNodeWithText("Buckets").assertIsDisplayed()
         composeTestRule.onNodeWithText("Rename, add, or organize custom note buckets").assertIsDisplayed()
-        composeTestRule.onNodeWithContentDescription("Manage buckets")
+        val manageBucketsCard = composeTestRule.onNode(hasText("Manage buckets") and hasClickAction())
+        manageBucketsCard
             .assertIsDisplayed()
             .assertHeightIsAtLeast(48.dp)
-            .performClick()
+        val semanticsNode = manageBucketsCard.fetchSemanticsNode()
+        assertNull(
+            "Merged clickable card should not duplicate title in ContentDescription",
+            semanticsNode.config.getOrNull(SemanticsProperties.ContentDescription)
+        )
+        manageBucketsCard.performClick()
 
         assertTrue(manageBucketsClicked)
     }

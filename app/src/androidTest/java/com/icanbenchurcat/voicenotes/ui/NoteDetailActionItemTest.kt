@@ -2,10 +2,15 @@
 
 package com.icanbenchurcat.voicenotes.ui
 
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -217,5 +222,24 @@ class NoteDetailActionItemTest {
             .performScrollTo()
             .performClick()
         assertEquals(44L, deletedId)
+    }
+
+    @Test
+    fun actionPersonChip_clearsChildTextSemantics_andExposesSingleContentDescription() {
+        composeTestRule.setContent {
+            ActionPersonChip(person = "Alice")
+        }
+
+        composeTestRule.onAllNodesWithContentDescription("Person: Alice").assertCountEquals(1)
+        composeTestRule.onAllNodesWithContentDescription("Person: Alice", useUnmergedTree = true)
+            .assertCountEquals(1)
+        composeTestRule.onAllNodesWithText("Alice", useUnmergedTree = true).assertCountEquals(0)
+        composeTestRule.onNodeWithText("Alice").assertDoesNotExist()
+
+        val chipNode = composeTestRule.onNodeWithContentDescription("Person: Alice")
+            .assertIsDisplayed()
+            .fetchSemanticsNode()
+        assertEquals(listOf("Person: Alice"), chipNode.config.getOrNull(SemanticsProperties.ContentDescription))
+        assertNull(chipNode.config.getOrNull(SemanticsProperties.Text))
     }
 }
