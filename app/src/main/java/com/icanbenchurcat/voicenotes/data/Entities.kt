@@ -57,7 +57,9 @@ data class ActionItem(
     val noteId: Long,
     val text: String,
     val dueAtEpochMs: Long? = null,
-    val done: Boolean = false
+    val done: Boolean = false,
+    @ColumnInfo(defaultValue = "NULL")
+    val person: String? = null
 )
 
 /**
@@ -69,7 +71,8 @@ data class ActionItemWithNote(
     val text: String,
     val dueAtEpochMs: Long? = null,
     val done: Boolean = false,
-    val noteTitle: String = ""
+    val noteTitle: String = "",
+    val person: String? = null
 )
 
 @Entity(tableName = "tags")
