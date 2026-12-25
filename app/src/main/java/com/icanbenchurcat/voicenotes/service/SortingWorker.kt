@@ -179,7 +179,10 @@ class SortingWorker(
             embedder: Embedder = NoOpEmbedder(),
             imageTranscriber: ImageTranscriber = NullImageTranscriber,
             fallbackImageTranscriber: ImageTranscriber = NullImageTranscriber,
-            nullImageTranscriber: ImageTranscriber = NullImageTranscriber
+            nullImageTranscriber: ImageTranscriber = NullImageTranscriber,
+            quotaBackoffSchedule: QuotaBackoffSchedule? = null,
+            delayFn: suspend (Long) -> Unit = { kotlinx.coroutines.delay(it) },
+            onQuotaHit: (stage: String, attempt: Int, delayMs: Long) -> Unit = { _, _, _ -> }
         ): PipelineOutcome {
             val stages = mutableListOf<String>()
             var currentNote = note
@@ -210,7 +213,10 @@ class SortingWorker(
                     fallbackStatus = { fallbackImageTranscriber.status() },
                     fallbackTranscribe = { fallbackImageTranscriber.transcribeImage(currentNote.imagePath) },
                     nullTranscribe = { nullImageTranscriber.transcribeImage(currentNote.imagePath) },
-                    stages = stages
+                    stages = stages,
+                    quotaBackoffSchedule = quotaBackoffSchedule,
+                    delayFn = delayFn,
+                    onQuotaHit = onQuotaHit
                 ).also {
                     if (imageTranscribeNudgeCount > 0) {
                         stages += "image_transcribe_nudge:$imageTranscribeNudgeCount"
@@ -225,7 +231,10 @@ class SortingWorker(
                     fallbackStatus = { platformTranscriber.status() },
                     fallbackTranscribe = { platformTranscriber.transcribe(currentNote.audioPath) },
                     nullTranscribe = { nullTranscriber.transcribe(currentNote.audioPath) },
-                    stages = stages
+                    stages = stages,
+                    quotaBackoffSchedule = quotaBackoffSchedule,
+                    delayFn = delayFn,
+                    onQuotaHit = onQuotaHit
                 )
             }
 
@@ -274,15 +283,29 @@ class SortingWorker(
                             }
                             probedProofreaderStatus == CapabilityStatus.AVAILABLE &&
                                 proofreader.status() == CapabilityStatus.AVAILABLE -> {
-                                val cleaned = if (proofreader is NanoProofreader) {
-                                    val (text, proofreadTier) = proofreader.proofreadWithTier(currentNote.transcript)
-                                    proofreadModelSucceeded = proofreadTier == Tier.FULL
-                                    text
+                                val stageSchedule = if (proofreader !== fallbackProofreader &&
+                                    proofreader !is DeterministicTranscriptCleaner
+                                ) {
+                                    quotaBackoffSchedule
                                 } else {
-                                    val text = proofreader.proofread(currentNote.transcript)
-                                    proofreadModelSucceeded = proofreader !== fallbackProofreader &&
-                                        proofreader !is DeterministicTranscriptCleaner
-                                    text
+                                    null
+                                }
+                                val cleaned = runStageWithOptionalBackoff(
+                                    stage = "proofread",
+                                    schedule = stageSchedule,
+                                    delayFn = delayFn,
+                                    onQuotaHit = onQuotaHit
+                                ) {
+                                    if (proofreader is NanoProofreader) {
+                                        val (text, proofreadTier) = proofreader.proofreadWithTier(currentNote.transcript)
+                                        proofreadModelSucceeded = proofreadTier == Tier.FULL
+                                        text
+                                    } else {
+                                        val text = proofreader.proofread(currentNote.transcript)
+                                        proofreadModelSucceeded = proofreader !== fallbackProofreader &&
+                                            proofreader !is DeterministicTranscriptCleaner
+                                        text
+                                    }
                                 }
                                 stages += "proofread:OK"
                                 cleaned
@@ -364,20 +387,29 @@ class SortingWorker(
                 var stage2ModelSucceeded = false
                 try {
                     val ts = try {
-                        val result: TitleSummary
+                        var result: TitleSummary
                         var nudgeCount = 0
-                        if (activeSummarizer is NanoSummarizer) {
-                            val outcome = activeSummarizer.summarizeWithOutcome(
-                                transcript = workingTranscript,
-                                session = sessionForSummarizer
-                            )
-                            result = outcome.value
-                            stage2ModelSucceeded = outcome.tier == Tier.FULL
-                            nudgeCount = outcome.nudgeCount
-                        } else {
-                            result = activeSummarizer.summarize(workingTranscript)
-                            stage2ModelSucceeded = activeSummarizer !== fallbackSummarizer &&
-                                activeSummarizer !is ExtractiveSummarizer
+                        val stageSchedule = if (activeSummarizer !== fallbackSummarizer) quotaBackoffSchedule else null
+                        result = runStageWithOptionalBackoff(
+                            stage = "summarize",
+                            schedule = stageSchedule,
+                            delayFn = delayFn,
+                            onQuotaHit = onQuotaHit
+                        ) {
+                            if (activeSummarizer is NanoSummarizer) {
+                                val outcome = activeSummarizer.summarizeWithOutcome(
+                                    transcript = workingTranscript,
+                                    session = sessionForSummarizer
+                                )
+                                stage2ModelSucceeded = outcome.tier == Tier.FULL
+                                nudgeCount = outcome.nudgeCount
+                                outcome.value
+                            } else {
+                                val res = activeSummarizer.summarize(workingTranscript)
+                                stage2ModelSucceeded = activeSummarizer !== fallbackSummarizer &&
+                                    activeSummarizer !is ExtractiveSummarizer
+                                res
+                            }
                         }
                         stages += "summarize:OK"
                         if (nudgeCount > 0) {
@@ -422,20 +454,28 @@ class SortingWorker(
                 var stage3ModelSucceeded = false
                 try {
                     val extracted = try {
-                        val result: List<ExtractedAction>
                         var nudgeCount = 0
-                        if (activeExtractor is NanoActionExtractor) {
-                            val outcome = activeExtractor.extractWithOutcome(
-                                transcript = workingTranscript,
-                                session = sessionForExtractor
-                            )
-                            result = outcome.value
-                            stage3ModelSucceeded = outcome.tier == Tier.FULL
-                            nudgeCount = outcome.nudgeCount
-                        } else {
-                            result = activeExtractor.extract(workingTranscript)
-                            stage3ModelSucceeded = activeExtractor !== fallbackExtractor &&
-                                activeExtractor !is HeuristicActionExtractor
+                        val stageSchedule = if (activeExtractor !== fallbackExtractor) quotaBackoffSchedule else null
+                        val result = runStageWithOptionalBackoff(
+                            stage = "extract",
+                            schedule = stageSchedule,
+                            delayFn = delayFn,
+                            onQuotaHit = onQuotaHit
+                        ) {
+                            if (activeExtractor is NanoActionExtractor) {
+                                val outcome = activeExtractor.extractWithOutcome(
+                                    transcript = workingTranscript,
+                                    session = sessionForExtractor
+                                )
+                                stage3ModelSucceeded = outcome.tier == Tier.FULL
+                                nudgeCount = outcome.nudgeCount
+                                outcome.value
+                            } else {
+                                val res = activeExtractor.extract(workingTranscript)
+                                stage3ModelSucceeded = activeExtractor !== fallbackExtractor &&
+                                    activeExtractor !is HeuristicActionExtractor
+                                res
+                            }
                         }
                         stages += "actions:OK"
                         if (nudgeCount > 0) {
@@ -501,16 +541,24 @@ class SortingWorker(
                 try {
                     val rawAssignment = try {
                         var nudgeCount = 0
-                        val result = if (activeBucketer is NanoBucketer) {
-                            val outcome = activeBucketer.assignWithOutcome(
-                                transcript = workingTranscript,
-                                profile = profile,
-                                session = sessionForBucketer
-                            )
-                            nudgeCount = outcome.nudgeCount
-                            outcome.value
-                        } else {
-                            activeBucketer.assign(workingTranscript, profile)
+                        val stageSchedule = if (activeBucketer !== fallbackBucketer) quotaBackoffSchedule else null
+                        val result = runStageWithOptionalBackoff(
+                            stage = "assign",
+                            schedule = stageSchedule,
+                            delayFn = delayFn,
+                            onQuotaHit = onQuotaHit
+                        ) {
+                            if (activeBucketer is NanoBucketer) {
+                                val outcome = activeBucketer.assignWithOutcome(
+                                    transcript = workingTranscript,
+                                    profile = profile,
+                                    session = sessionForBucketer
+                                )
+                                nudgeCount = outcome.nudgeCount
+                                outcome.value
+                            } else {
+                                activeBucketer.assign(workingTranscript, profile)
+                            }
                         }
                         stages += "bucket:OK"
                         if (nudgeCount > 0) {
@@ -644,7 +692,10 @@ class SortingWorker(
                 workingTranscript = workingTranscript,
                 embedder = embedder,
                 dao = dao,
-                stages = stages
+                stages = stages,
+                quotaBackoffSchedule = quotaBackoffSchedule,
+                delayFn = delayFn,
+                onQuotaHit = onQuotaHit
             )
 
             return PipelineOutcome(
@@ -660,7 +711,10 @@ class SortingWorker(
             workingTranscript: String,
             embedder: Embedder,
             dao: NoteDao?,
-            stages: MutableList<String>
+            stages: MutableList<String>,
+            quotaBackoffSchedule: QuotaBackoffSchedule? = null,
+            delayFn: suspend (Long) -> Unit = { kotlinx.coroutines.delay(it) },
+            onQuotaHit: (stage: String, attempt: Int, delayMs: Long) -> Unit = { _, _, _ -> }
         ): Note {
             try {
                 when (embedder.status()) {
@@ -670,7 +724,14 @@ class SortingWorker(
                             stages += "embed:OK"
                         } else {
                             val embedInput = "${note.title}\n${note.summary}\n$workingTranscript"
-                            val vector = embedder.embed(embedInput)
+                            val vector = runStageWithOptionalBackoff(
+                                stage = "embed",
+                                schedule = quotaBackoffSchedule,
+                                delayFn = delayFn,
+                                onQuotaHit = onQuotaHit
+                            ) {
+                                embedder.embed(embedInput)
+                            }
                             if (vector != null && vector.isNotEmpty()) {
                                 dao?.upsertEmbedding(
                                     NoteEmbedding(
@@ -759,6 +820,24 @@ class SortingWorker(
             }
         }
 
+        private suspend fun <T> runStageWithOptionalBackoff(
+            stage: String,
+            schedule: QuotaBackoffSchedule?,
+            delayFn: suspend (Long) -> Unit,
+            onQuotaHit: (stage: String, attempt: Int, delayMs: Long) -> Unit,
+            block: suspend () -> T
+        ): T = if (schedule == null) {
+            block()
+        } else {
+            executeWithQuotaBackoff(
+                stage = stage,
+                schedule = schedule,
+                delayFn = delayFn,
+                onQuotaHit = onQuotaHit,
+                block = block
+            )
+        }
+
         private suspend fun transcribeStage1(
             capabilityName: String,
             probedStatus: CapabilityStatus,
@@ -767,7 +846,10 @@ class SortingWorker(
             fallbackStatus: suspend () -> CapabilityStatus,
             fallbackTranscribe: suspend () -> Transcript,
             nullTranscribe: suspend () -> Transcript,
-            stages: MutableList<String>
+            stages: MutableList<String>,
+            quotaBackoffSchedule: QuotaBackoffSchedule? = null,
+            delayFn: suspend (Long) -> Unit = { kotlinx.coroutines.delay(it) },
+            onQuotaHit: (stage: String, attempt: Int, delayMs: Long) -> Unit = { _, _, _ -> }
         ): Transcript? = when (probedStatus) {
             CapabilityStatus.UNAVAILABLE -> {
                 CapabilityProbe.logDemotion(capabilityName, Tier.FULL, Tier.MINIMAL)
@@ -788,7 +870,19 @@ class SortingWorker(
             CapabilityStatus.AVAILABLE -> {
                 if (primaryStatus() == CapabilityStatus.AVAILABLE) {
                     try {
-                        val t = primaryTranscribe()
+                        val stageName = if (capabilityName == "image_transcriber") {
+                            "transcribeImage"
+                        } else {
+                            "transcribe"
+                        }
+                        val t = runStageWithOptionalBackoff(
+                            stage = stageName,
+                            schedule = quotaBackoffSchedule,
+                            delayFn = delayFn,
+                            onQuotaHit = onQuotaHit
+                        ) {
+                            primaryTranscribe()
+                        }
                         stages += "transcribe:OK"
                         t
                     } catch (e: CancellationException) {

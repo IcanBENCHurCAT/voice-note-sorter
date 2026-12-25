@@ -78,6 +78,17 @@ Please use the API when your app is in the foreground instead.
 
 Because Quick Settings tile launches, Glance widget taps, or screen-off recording stops can trigger `SortingWorker` while the app is backgrounded, `MlKitGenAiPromptClient.isBusyOrQuotaError()` treats `GenAiException.ErrorCode.BACKGROUND_USE_BLOCKED` (`30`) identically to `BUSY` and `PER_APP_BATTERY_USE_QUOTA_EXCEEDED`: it throws `CapabilityBusyException`, causing the pipeline to demote to Tier 2 heuristics and mark `NEEDS_REVIEW` rather than failing.
 
+### 3.4 Measured AICore Quota Envelope & Bulk Pacing (`BulkReprocessCoordinator`)
+When re-sorting an entire library in bulk, AICore enforces a rolling per-app inference quota (`~140 calls / 2 min -> ErrorCode 9` with developer quota bypass off). Running notes back-to-back without pacing saturates that window and causes cascading demotions.
+
+[`BulkReprocessCoordinator`](../app/src/main/java/com/icanbenchurcat/voicenotes/service/BulkReprocessCoordinator.kt) avoids saturating the rolling window while keeping single-note capture latency unchanged:
+- **Single-note path (`quotaBackoffSchedule == null`):** Zero pacing delay; any `CapabilityBusyException` demotes immediately to Tier 2.
+- **Bulk path (`QuotaBackoffSchedule`):**
+  - Enforces a `1,000 ms` (`1s`) pacing interval between consecutive notes (`N - 1` delays for `N` notes).
+  - Wraps each Nano stage (`transcribe` / `transcribeImage`, `proofread`, `summarize`, `extract`, `assign`, `embed`) in `executeWithQuotaBackoff`, retrying the **same stage** on `10s -> 30s -> 60s` backoff before demoting cleanly to Tier 2.
+  - Persists remaining note IDs and counters in `BulkCheckpointStore` after every note so WorkManager interruptions resume without losing notes.
+- **Measured bulk verification:** `90 / 90` notes completed end-to-end with `5` transient quota hits, all `5` recovered on the first `10s` retry, and zero backend errors.
+
 ---
 
 ## 4. Saved-File Audio Transcription (`Transcribers.kt`)

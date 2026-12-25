@@ -54,6 +54,9 @@ interface NoteDao {
     @Query("SELECT * FROM notes WHERE id = :id")
     suspend fun byId(id: Long): Note?
 
+    @Query("SELECT id FROM notes ORDER BY createdAtEpochMs DESC")
+    suspend fun allNoteIds(): List<Long>
+
     @Query(
         "SELECT notes.* FROM notes JOIN notes_fts ON notes.id = notes_fts.rowid " +
             "WHERE notes_fts MATCH :query ORDER BY notes.createdAtEpochMs DESC"
