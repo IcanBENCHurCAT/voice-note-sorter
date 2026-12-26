@@ -790,7 +790,8 @@ internal fun appendEmptyGenerationNudge(prompt: String): String =
 internal data class StageGenerationOutcome<out T>(
     val value: T,
     val tier: Tier,
-    val nudgeCount: Int = 0
+    val nudgeCount: Int = 0,
+    val demotionReason: String? = null
 )
 
 internal const val NOTE_ANALYSIS_SYSTEM_INSTRUCTION =
@@ -1618,23 +1619,34 @@ class NanoImageTranscriber(
         }
 
         val basePrompt = buildPrompt()
-        val raw = generateImageTextOrDemote(imagePath, basePrompt)
-        if (raw == null) {
+        val firstAttempt = generateImageTextOrDemote(imagePath, basePrompt)
+        if (firstAttempt.text == null) {
             CapabilityProbe.logDemotion("image_transcriber", Tier.FULL, Tier.CORE)
             val fallbackTranscript = fallback.transcribeImage(imagePath)
-            return StageGenerationOutcome(fallbackTranscript, fallbackTranscript.tier)
-        }
-
-        val cleaned = stripCodeFences(raw).trim()
-        if (cleaned.isNotBlank()) {
-            return StageGenerationOutcome(Transcript(cleaned, Tier.FULL), Tier.FULL)
-        }
-
-        val nudgedRaw = generateImageTextOrDemote(imagePath, appendEmptyGenerationNudge(basePrompt))
-        val nudgedCleaned = nudgedRaw?.let { stripCodeFences(it).trim() }.orEmpty()
-        if (nudgedCleaned.isNotBlank()) {
+            val demotionReason = if (firstAttempt.errorCode == POLICY_CHECK_ERROR_CODE) {
+                DEMOTION_REASON_POLICY_FILTERED
+            } else {
+                null
+            }
             return StageGenerationOutcome(
-                value = Transcript(nudgedCleaned, Tier.FULL),
+                value = fallbackTranscript,
+                tier = fallbackTranscript.tier,
+                demotionReason = demotionReason
+            )
+        }
+
+        val cleaned = stripCodeFences(firstAttempt.text).trim()
+        if (cleaned.isNotBlank()) {
+            val resolved = resolveVendorFallbackIfNeeded(imagePath, cleaned)
+            return StageGenerationOutcome(Transcript(resolved, Tier.FULL), Tier.FULL)
+        }
+
+        val nudgedAttempt = generateImageTextOrDemote(imagePath, appendEmptyGenerationNudge(basePrompt))
+        val nudgedCleaned = nudgedAttempt.text?.let { stripCodeFences(it).trim() }.orEmpty()
+        if (nudgedCleaned.isNotBlank()) {
+            val resolved = resolveVendorFallbackIfNeeded(imagePath, nudgedCleaned)
+            return StageGenerationOutcome(
+                value = Transcript(resolved, Tier.FULL),
                 tier = Tier.FULL,
                 nudgeCount = 1
             )
@@ -1642,29 +1654,115 @@ class NanoImageTranscriber(
 
         CapabilityProbe.logDemotion("image_transcriber", Tier.FULL, Tier.CORE)
         val fallbackTranscript = fallback.transcribeImage(imagePath)
+        val demotionReason = if (nudgedAttempt.errorCode == POLICY_CHECK_ERROR_CODE) {
+            DEMOTION_REASON_POLICY_FILTERED
+        } else {
+            null
+        }
         return StageGenerationOutcome(
             value = fallbackTranscript,
             tier = fallbackTranscript.tier,
-            nudgeCount = 1
+            nudgeCount = 1,
+            demotionReason = demotionReason
         )
     }
 
-    private suspend fun generateImageTextOrDemote(imagePath: String, prompt: String): String? =
+    private suspend fun resolveVendorFallbackIfNeeded(imagePath: String, nanoText: String): String {
+        if (!needsVendorOcrFallback(nanoText)) return nanoText
+        val ocrTranscript = runCatching { fallback.transcribeImage(imagePath) }.getOrNull()
+        val ocrText = ocrTranscript?.text?.trim().orEmpty()
+        if (ocrText.isBlank()) return nanoText
+        return mergeOcrVendorFallback(nanoText, ocrText)
+    }
+
+    private data class ImageGenerationAttempt(
+        val text: String?,
+        val errorCode: Int? = null
+    )
+
+    private suspend fun generateImageTextOrDemote(imagePath: String, prompt: String): ImageGenerationAttempt =
         try {
-            promptClient.generateTextFromImage(imagePath, prompt)
+            ImageGenerationAttempt(text = promptClient.generateTextFromImage(imagePath, prompt))
         } catch (e: CancellationException) {
             throw e
         } catch (e: CapabilityBusyException) {
             throw e
-        } catch (_: GenAiException) {
-            null
+        } catch (e: GenAiException) {
+            ImageGenerationAttempt(text = null, errorCode = e.errorCode)
         }
 
     companion object {
+        internal const val POLICY_CHECK_ERROR_CODE = 4
+        internal const val DEMOTION_REASON_POLICY_FILTERED = "POLICY_FILTERED"
+
+        private val PLACEHOLDER_VENDOR_VALUES = setOf(
+            "n/a", "na", "none", "unknown", "redacted", "[redacted]", "unavailable", "-", "--", "---"
+        )
+        private val VENDOR_LABEL_REGEX = Regex(
+            "^(vendor|store|merchant|retailer|business|shop)\\s*:\\s*(.*)$",
+            RegexOption.IGNORE_CASE
+        )
+        private val BOILERPLATE_HEADER_LINES = setOf(
+            "receipt", "customer copy", "merchant copy", "store copy",
+            "welcome", "thank you", "tax invoice", "duplicate", "sale", "purchase"
+        )
+        private val NON_VENDOR_PREFIX_REGEX = Regex(
+            "^(total|subtotal|sub-total|tax|date|time|tel|phone|cash|change|card|visa|mastercard|amex)\\b.*",
+            RegexOption.IGNORE_CASE
+        )
+
         internal fun buildPrompt(): String = buildString {
             appendLine("Transcribe all handwritten and printed text visible in this image verbatim.")
+            appendLine("Preserve store or merchant names, dates, totals, and line items exactly as printed.")
             appendLine("Preserve line breaks and list items. Do not add commentary or markdown code fences.")
             append("If there is no readable text in the image, respond with an empty string.")
+        }
+
+        internal fun needsVendorOcrFallback(nanoText: String): Boolean {
+            val lines = nanoText.lines().map { it.trim() }.filter { it.isNotEmpty() }
+            if (lines.isEmpty()) return false
+            if (lines.first().lowercase() in PLACEHOLDER_VENDOR_VALUES) return true
+            return lines.any { line ->
+                val match = VENDOR_LABEL_REGEX.matchEntire(line) ?: return@any false
+                val value = match.groupValues[2].trim().lowercase()
+                value.isEmpty() || value in PLACEHOLDER_VENDOR_VALUES
+            }
+        }
+
+        internal fun extractOcrVendorLine(ocrText: String): String? {
+            for (rawLine in ocrText.lines()) {
+                val line = rawLine.trim()
+                if (line.isEmpty()) continue
+                if (line.count { it.isLetter() } < 2) continue
+                val lower = line.lowercase()
+                if (lower in BOILERPLATE_HEADER_LINES) continue
+                if (NON_VENDOR_PREFIX_REGEX.matches(line)) continue
+                if (line.startsWith("$")) continue
+                return line
+            }
+            return null
+        }
+
+        internal fun mergeOcrVendorFallback(nanoText: String, ocrText: String): String {
+            val vendor = extractOcrVendorLine(ocrText) ?: return nanoText
+            val lines = nanoText.lines().toMutableList()
+            for (i in lines.indices) {
+                val trimmed = lines[i].trim()
+                val match = VENDOR_LABEL_REGEX.matchEntire(trimmed)
+                if (match != null) {
+                    val value = match.groupValues[2].trim().lowercase()
+                    if (value.isEmpty() || value in PLACEHOLDER_VENDOR_VALUES) {
+                        lines[i] = "${match.groupValues[1]}: $vendor"
+                        return lines.joinToString("\n")
+                    }
+                }
+            }
+            val firstNonBlankIndex = lines.indexOfFirst { it.trim().isNotEmpty() }
+            if (firstNonBlankIndex >= 0 && lines[firstNonBlankIndex].trim().lowercase() in PLACEHOLDER_VENDOR_VALUES) {
+                lines[firstNonBlankIndex] = vendor
+                return lines.joinToString("\n")
+            }
+            return nanoText
         }
     }
 }

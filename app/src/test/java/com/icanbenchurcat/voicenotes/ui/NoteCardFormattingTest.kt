@@ -5,6 +5,7 @@ package com.icanbenchurcat.voicenotes.ui
 import com.icanbenchurcat.voicenotes.data.Bucket
 import com.icanbenchurcat.voicenotes.data.NoteTag
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Clock
 import java.time.Instant
@@ -262,5 +263,14 @@ class NoteCardFormattingTest {
             noteTags = listOf(NoteTag(noteId = 1L, tagName = "work"))
         )
         assertEquals(emptyList<String>(), scoped)
+    }
+
+    @Test
+    fun formatPipelineStageStatusLabel_policyFiltered_mapsToCalmOfflineOcrReason() {
+        assertEquals(
+            "Switched to offline OCR",
+            NoteCardFormatting.formatPipelineStageStatusLabel("POLICY_FILTERED")
+        )
+        assertTrue(NoteCardFormatting.isPipelineStageNeedsAttention("POLICY_FILTERED"))
     }
 }
