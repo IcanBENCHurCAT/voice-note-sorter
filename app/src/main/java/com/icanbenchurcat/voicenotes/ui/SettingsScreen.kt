@@ -35,6 +35,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -62,6 +63,7 @@ import com.icanbenchurcat.voicenotes.R
 import com.icanbenchurcat.voicenotes.ai.CapabilityStatus
 import com.icanbenchurcat.voicenotes.ai.Tier
 import com.icanbenchurcat.voicenotes.data.StorageStats
+import com.icanbenchurcat.voicenotes.service.BulkReprocessProgress
 
 /**
  * UI model representing device capability status and storage metrics for the settings screen.
@@ -77,7 +79,8 @@ data class CapabilitySettingsUiState(
     val isDeveloperModeEnabled: Boolean = false,
     val isDownloadingTranscriber: Boolean = false,
     val isDownloadingSummarizer: Boolean = false,
-    val isDownloadingActionExtractor: Boolean = false
+    val isDownloadingActionExtractor: Boolean = false,
+    val bulkReprocessProgress: BulkReprocessProgress? = null
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -93,6 +96,8 @@ fun SettingsScreen(
     onDownloadSummarizer: () -> Unit = {},
     onDownloadActionExtractor: () -> Unit = {},
     onManageBuckets: (() -> Unit)? = null,
+    onResortAllNotes: (() -> Unit)? = null,
+    onCancelResortAllNotes: (() -> Unit)? = null,
     topBarActions: @Composable RowScope.() -> Unit = {}
 ) {
     var showEnableRetentionDialog by remember { mutableStateOf(false) }
@@ -254,6 +259,17 @@ fun SettingsScreen(
                 }
             }
 
+            if (onResortAllNotes != null || isBulkReprocessingActive(uiState.bulkReprocessProgress)) {
+                item {
+                    BulkReprocessCard(
+                        storageStats = uiState.storageStats,
+                        progress = uiState.bulkReprocessProgress,
+                        onResortAllNotes = { onResortAllNotes?.invoke() },
+                        onCancelResortAllNotes = { onCancelResortAllNotes?.invoke() }
+                    )
+                }
+            }
+
             if (onManageBuckets != null) {
                 item {
                     Text(
@@ -318,6 +334,100 @@ internal fun shouldShowSharedFoundationModelBanner(uiState: CapabilitySettingsUi
 
 internal fun canDeleteAllNotes(storageStats: StorageStats): Boolean =
     storageStats.noteCount > 0 || storageStats.audioSizeBytes > 0L || storageStats.imageSizeBytes > 0L
+
+internal fun isBulkReprocessingActive(progress: BulkReprocessProgress?): Boolean =
+    progress?.isRunning == true
+
+internal fun canStartBulkReprocess(
+    storageStats: StorageStats,
+    progress: BulkReprocessProgress?
+): Boolean = storageStats.noteCount > 0 && !isBulkReprocessingActive(progress)
+
+@Composable
+fun BulkReprocessCard(
+    storageStats: StorageStats,
+    progress: BulkReprocessProgress?,
+    onResortAllNotes: () -> Unit,
+    onCancelResortAllNotes: () -> Unit
+) {
+    val isRunning = isBulkReprocessingActive(progress)
+    val canStart = canStartBulkReprocess(storageStats, progress)
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surface
+        )
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(
+                text = stringResource(R.string.action_resort_all_notes),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = stringResource(R.string.settings_resort_all_subtitle),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            if (isRunning && progress != null) {
+                Spacer(modifier = Modifier.height(12.dp))
+                if (progress.total > 0) {
+                    LinearProgressIndicator(
+                        progress = { (progress.completed.toFloat() / progress.total.toFloat()).coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                } else {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                val progressText = if (progress.quotaHits > 0) {
+                    stringResource(
+                        R.string.settings_resort_progress_with_quota,
+                        progress.completed,
+                        progress.total,
+                        progress.quotaHits
+                    )
+                } else {
+                    stringResource(
+                        R.string.settings_resort_progress,
+                        progress.completed,
+                        progress.total
+                    )
+                }
+                Text(
+                    text = progressText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                OutlinedButton(
+                    onClick = onCancelResortAllNotes,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp)
+                ) {
+                    Text(stringResource(R.string.action_cancel_resort))
+                }
+            } else {
+                Spacer(modifier = Modifier.height(12.dp))
+                val resortDesc = stringResource(R.string.cd_resort_all_notes)
+                FilledTonalButton(
+                    onClick = onResortAllNotes,
+                    enabled = canStart,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp)
+                        .semantics { contentDescription = resortDesc }
+                ) {
+                    Text(stringResource(R.string.action_resort_all_notes))
+                }
+            }
+        }
+    }
+}
 
 @Composable
 fun ManageBucketsCard(onClick: () -> Unit) {

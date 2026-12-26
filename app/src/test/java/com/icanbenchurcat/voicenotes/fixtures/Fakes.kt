@@ -243,6 +243,9 @@ class InMemoryFakeNoteDao : NoteDao {
 
     override suspend fun byId(id: Long): Note? = notes[id]
 
+    override suspend fun allNoteIds(): List<Long> =
+        notes.values.sortedByDescending { it.createdAtEpochMs }.map { it.id }
+
     override fun search(query: String): Flow<List<Note>> {
         val sanitized = FtsQuerySanitizer.sanitize(query) ?: return flowOf(emptyList())
         val searchTerms = sanitized.split(" ")

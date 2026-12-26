@@ -159,5 +159,11 @@
     <string name="image_no_transcript_with_file">No transcribed text yet. The attached image is kept for review; tap Edit to add notes.</string>
     <string name="badge_image_note">Photo</string>
     <string name="storage_image_usage">Images</string>
+    <string name="action_resort_all_notes">Re-sort all notes</string>
+    <string name="cd_resort_all_notes">Re-sort all notes with on-device AI</string>
+    <string name="settings_resort_all_subtitle">Re-run offline transcription, summaries, tasks, and buckets across all notes with quota pacing.</string>
+    <string name="settings_resort_progress">Re-sorting %1$d of %2$d notes…</string>
+    <string name="settings_resort_progress_with_quota">Re-sorting %1$d of %2$d notes (%3$d quota pauses)…</string>
+    <string name="action_cancel_resort">Cancel re-sort</string>
     <string name="cd_action_person">Person: %1$s</string>
 </resources>

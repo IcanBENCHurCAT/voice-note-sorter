@@ -96,6 +96,9 @@ import com.icanbenchurcat.voicenotes.data.StorageRetentionManager
 import com.icanbenchurcat.voicenotes.data.StorageStats
 import com.icanbenchurcat.voicenotes.data.Tag
 import com.icanbenchurcat.voicenotes.debug.DebugSeedToolbar
+import com.icanbenchurcat.voicenotes.service.BulkReprocessCoordinator
+import com.icanbenchurcat.voicenotes.service.BulkReprocessWorker
+import androidx.work.WorkManager
 import com.icanbenchurcat.voicenotes.ui.ActiveRecordingBanner
 import com.icanbenchurcat.voicenotes.ui.BucketManagementDialog
 import com.icanbenchurcat.voicenotes.ui.CapabilitySettingsUiState
@@ -265,6 +268,13 @@ class MainActivity : ComponentActivity() {
                 var storageStats by remember { mutableStateOf(StorageStats(0L, 0L, 0)) }
                 val isAutoDeleteOldAudioEnabled by storageManager.isAutoDeleteOldAudioEnabled.collectAsState(initial = false)
                 val isDeveloperModeEnabled by storageManager.isDeveloperModeEnabled.collectAsState(initial = false)
+                val bulkWorkInfos by remember(context) {
+                    WorkManager.getInstance(context)
+                        .getWorkInfosForUniqueWorkFlow(BulkReprocessCoordinator.WORK_NAME)
+                }.collectAsState(initial = emptyList())
+                val bulkReprocessProgress = remember(bulkWorkInfos) {
+                    BulkReprocessCoordinator.progressFromWorkInfos(bulkWorkInfos)
+                }
                 val scope = rememberCoroutineScope()
 
                 fun refreshStorageStats() {
@@ -560,7 +570,8 @@ class MainActivity : ComponentActivity() {
                                                 isDeveloperModeEnabled = isDeveloperModeEnabled,
                                                 isDownloadingTranscriber = isDownloadingTranscriber,
                                                 isDownloadingSummarizer = isDownloadingFoundationModel,
-                                                isDownloadingActionExtractor = isDownloadingFoundationModel
+                                                isDownloadingActionExtractor = isDownloadingFoundationModel,
+                                                bulkReprocessProgress = bulkReprocessProgress
                                             ),
                                             onBack = { backStack.removeLastOrNull() },
                                             onRefreshProbe = {
@@ -630,6 +641,12 @@ class MainActivity : ComponentActivity() {
                                                 }
                                             },
                                             onManageBuckets = { showBucketManagementDialog = true },
+                                            onResortAllNotes = {
+                                                BulkReprocessWorker.enqueue(context)
+                                            },
+                                            onCancelResortAllNotes = {
+                                                BulkReprocessWorker.cancel(context)
+                                            },
                                             topBarActions = developerTopBarAction
                                         )
                                     }
