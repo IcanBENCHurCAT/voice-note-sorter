@@ -165,4 +165,5 @@
     <string name="settings_resort_progress">Re-sorting %1$d of %2$d notes…</string>
     <string name="settings_resort_progress_with_quota">Re-sorting %1$d of %2$d notes (%3$d quota pauses)…</string>
     <string name="action_cancel_resort">Cancel re-sort</string>
+    <string name="cd_action_person">Person: %1$s</string>
 </resources>

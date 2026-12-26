@@ -1372,6 +1372,9 @@ fun NoteDetailScreen(
                                 editingActionId = item.id
                             }
                         )
+                        ActionPersonChip(
+                            person = item.person
+                        )
                     }
                     IconButton(
                         onClick = {

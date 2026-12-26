@@ -2,6 +2,7 @@
 
 package com.icanbenchurcat.voicenotes.data
 
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.icanbenchurcat.voicenotes.fixtures.InMemoryFakeNoteDao
 import com.icanbenchurcat.voicenotes.ui.TaskFilter
 import kotlinx.coroutines.flow.first
@@ -13,6 +14,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.io.File
+import java.lang.reflect.Proxy
 
 class TasksDataAndFilterTest {
 
@@ -189,5 +192,58 @@ class TasksDataAndFilterTest {
         assertEquals(1, remaining.size)
         assertEquals(siblingId, remaining.first().id)
         assertNotNull(dao.byId(noteId))
+    }
+
+    @Test
+    fun actionItemPerson_persistsAcrossObserveAllActions_andDatabaseVersion5HasMigration4To5() = runBlocking {
+        val noteId = dao.insert(
+            Note(
+                createdAtEpochMs = 1000L,
+                audioPath = "path/1.m4a",
+                title = "Vendor Call"
+            )
+        )
+        dao.insertActions(
+            listOf(
+                ActionItem(noteId = noteId, text = "Call Jordan", person = "Jordan"),
+                ActionItem(noteId = noteId, text = "Send invoice", person = null)
+            )
+        )
+
+        val observed = dao.observeAllActions().first()
+        assertEquals(2, observed.size)
+        assertNull(observed[0].person)
+        assertEquals("Jordan", observed[1].person)
+
+        var dir: File? = File(".").canonicalFile
+        while (dir != null && !File(dir, "app/schemas").exists()) {
+            dir = dir.parentFile
+        }
+        assertNotNull("Expected app/schemas directory to exist", dir)
+        val schemaFile = File(dir!!, "app/schemas/com.icanbenchurcat.voicenotes.data.AppDatabase/5.json")
+        assertTrue("Expected Room schema v5 at ${schemaFile.absolutePath}", schemaFile.exists())
+        val schemaJson = schemaFile.readText()
+        assertTrue(schemaJson.contains("\"version\": 5"))
+        assertTrue(schemaJson.contains("`person` TEXT DEFAULT NULL"))
+
+        assertEquals(4, AppDatabase.MIGRATION_4_5.startVersion)
+        assertEquals(5, AppDatabase.MIGRATION_4_5.endVersion)
+
+        val executedSql = mutableListOf<String>()
+        val fakeDb = Proxy.newProxyInstance(
+            SupportSQLiteDatabase::class.java.classLoader,
+            arrayOf(SupportSQLiteDatabase::class.java)
+        ) { _, method, args ->
+            if (method.name == "execSQL" && args != null && args.isNotEmpty()) {
+                executedSql += args[0] as String
+            }
+            null
+        } as SupportSQLiteDatabase
+
+        AppDatabase.MIGRATION_4_5.migrate(fakeDb)
+        assertEquals(
+            listOf("ALTER TABLE action_items ADD COLUMN person TEXT DEFAULT NULL"),
+            executedSql
+        )
     }
 }

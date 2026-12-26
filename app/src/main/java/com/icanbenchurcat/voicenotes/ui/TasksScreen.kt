@@ -317,6 +317,10 @@ fun TaskCard(
                     onClick = onEdit
                 )
 
+                ActionPersonChip(
+                    person = item.person
+                )
+
                 val parentTitle = item.noteTitle.ifBlank { "Note #${item.noteId}" }
                 Row(
                     modifier = Modifier
