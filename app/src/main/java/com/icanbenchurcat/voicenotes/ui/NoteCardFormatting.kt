@@ -216,6 +216,7 @@ object NoteCardFormatting {
         return when (trimmed.uppercase(Locale.ROOT)) {
             "OK" -> "OK"
             "LOW_CONFIDENCE" -> "Needs confirmation"
+            "POLICY_FILTERED" -> "Switched to offline OCR"
             "SKIPPED" -> "Skipped"
             "DEFAULT" -> "Default"
             "BUSY" -> "Busy"
@@ -228,8 +229,11 @@ object NoteCardFormatting {
      * Returns true when a stage status represents a non-error review state that
      * should use calm needs-review styling instead of error-red colors.
      */
-    fun isPipelineStageNeedsAttention(rawStatus: String): Boolean =
-        rawStatus.trim().equals("LOW_CONFIDENCE", ignoreCase = true)
+    fun isPipelineStageNeedsAttention(rawStatus: String): Boolean {
+        val normalized = rawStatus.trim()
+        return normalized.equals("LOW_CONFIDENCE", ignoreCase = true) ||
+            normalized.equals("POLICY_FILTERED", ignoreCase = true)
+    }
 
     /**
      * Collapses a list of tags if its size exceeds [maxVisible], returning the visible tags

@@ -193,6 +193,7 @@ class SortingWorker(
             // Stage 1: transcribe — branch on sourceType (AUDIO vs IMAGE) and persist immediately
             val isImageNote = currentNote.sourceType == NoteSourceType.IMAGE.name
             var imageTranscribeNudgeCount = 0
+            var imageDemotionReason: String? = null
             val transcript = if (isImageNote) {
                 transcribeStage1(
                     capabilityName = "image_transcriber",
@@ -202,6 +203,7 @@ class SortingWorker(
                         if (imageTranscriber is NanoImageTranscriber) {
                             val outcome = imageTranscriber.transcribeImageWithOutcome(currentNote.imagePath)
                             imageTranscribeNudgeCount = outcome.nudgeCount
+                            imageDemotionReason = outcome.demotionReason
                             outcome.value
                         } else {
                             imageTranscriber.transcribeImage(currentNote.imagePath)
@@ -212,6 +214,15 @@ class SortingWorker(
                     nullTranscribe = { nullImageTranscriber.transcribeImage(currentNote.imagePath) },
                     stages = stages
                 ).also {
+                    val demotionReason = imageDemotionReason
+                    if (demotionReason != null) {
+                        val okIndex = stages.indexOfLast { it == "transcribe:OK" }
+                        if (okIndex >= 0) {
+                            stages[okIndex] = "transcribe:$demotionReason"
+                        } else {
+                            stages += "transcribe:$demotionReason"
+                        }
+                    }
                     if (imageTranscribeNudgeCount > 0) {
                         stages += "image_transcribe_nudge:$imageTranscribeNudgeCount"
                     }

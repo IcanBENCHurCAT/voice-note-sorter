@@ -229,4 +229,94 @@ class ImageTranscriberTest {
         assertEquals("", result.text)
         assertEquals(Tier.MINIMAL, result.tier)
     }
+
+    @Test
+    fun nanoImageTranscriber_receiptVendorPlaceholder_fallsBackToBundledOcrForVendor() = runTest {
+        data class SyntheticReceiptCase(
+            val fileName: String,
+            val expectedVendor: String,
+            val nanoResponse: String,
+            val ocrText: String,
+            val expectedDate: String,
+            val expectedTotal: String
+        )
+
+        val cases = listOf(
+            SyntheticReceiptCase(
+                fileName = "target_receipt.jpg",
+                expectedVendor = "TARGET",
+                nanoResponse = "Vendor: N/A\nDate: 12/15/2026\nTotal: $42.19",
+                ocrText = "RECEIPT\nTARGET\nDate: 12/15/2026\nTotal: $42.19",
+                expectedDate = "12/15/2026",
+                expectedTotal = "$42.19"
+            ),
+            SyntheticReceiptCase(
+                fileName = "tractor_supply_receipt.jpg",
+                expectedVendor = "TRACTOR SUPPLY CO",
+                nanoResponse = "Store: N/A\nDate: 12/15/2026\nTotal: $128.40",
+                ocrText = "TRACTOR SUPPLY CO\n12/15/2026\nFencing Wire $120.00\nTotal: $128.40",
+                expectedDate = "12/15/2026",
+                expectedTotal = "$128.40"
+            ),
+            SyntheticReceiptCase(
+                fileName = "best_buy_receipt.jpg",
+                expectedVendor = "BEST BUY",
+                nanoResponse = "N/A\nDate: 12/16/2026\nTotal: $299.99",
+                ocrText = "WELCOME\nBEST BUY\nUSB-C Dock $279.99\nTotal: $299.99",
+                expectedDate = "12/16/2026",
+                expectedTotal = "$299.99"
+            )
+        )
+
+        var matchedFields = 0
+        var totalFields = 0
+
+        for (case in cases) {
+            val imageFile = tempFolder.newFile(case.fileName).apply { writeBytes(byteArrayOf(1, 2, 3)) }
+            val promptClient = FakeGenAiPromptClient(
+                currentStatus = CapabilityStatus.AVAILABLE,
+                imageResponse = case.nanoResponse
+            )
+            val ocrEngine = FakeBundledOcrEngine(available = true) { case.ocrText }
+            val nano = NanoImageTranscriber(
+                promptClient = promptClient,
+                fallback = MlKitOcrImageTranscriber(ocrEngine)
+            )
+
+            val outcome = nano.transcribeImageWithOutcome(imageFile.absolutePath)
+            assertEquals(Tier.FULL, outcome.tier)
+            assertEquals(null, outcome.demotionReason)
+            assertEquals(1, ocrEngine.recognizedFiles.size)
+
+            totalFields += 3
+            if (outcome.value.text.contains(case.expectedVendor)) matchedFields++
+            if (outcome.value.text.contains(case.expectedDate)) matchedFields++
+            if (outcome.value.text.contains(case.expectedTotal)) matchedFields++
+        }
+
+        val accuracy = matchedFields.toDouble() / totalFields.toDouble()
+        assertTrue("Expected receipt field accuracy >= 0.85, got $accuracy", accuracy >= 0.85)
+    }
+
+    @Test
+    fun nanoImageTranscriber_errorCode4PolicyRejection_demotesCleanlyToOcrWithReason() = runTest {
+        val imageFile = tempFolder.newFile("policy_filtered_receipt.jpg").apply { writeBytes(byteArrayOf(9, 8, 7)) }
+        val promptClient = FakeGenAiPromptClient(
+            currentStatus = CapabilityStatus.AVAILABLE,
+            imageGenerateException = GenAiException("Policy check rejected input", null, 4)
+        )
+        val ocrText = "TARGET\n12/15/2026\nTotal: $42.19"
+        val ocrEngine = FakeBundledOcrEngine(available = true) { ocrText }
+        val nano = NanoImageTranscriber(
+            promptClient = promptClient,
+            fallback = MlKitOcrImageTranscriber(ocrEngine)
+        )
+
+        val outcome = nano.transcribeImageWithOutcome(imageFile.absolutePath)
+        assertEquals(ocrText, outcome.value.text)
+        assertEquals(Tier.CORE, outcome.value.tier)
+        assertEquals(Tier.CORE, outcome.tier)
+        assertEquals(NanoImageTranscriber.DEMOTION_REASON_POLICY_FILTERED, outcome.demotionReason)
+        assertEquals(1, ocrEngine.recognizedFiles.size)
+    }
 }
