@@ -326,8 +326,7 @@ fun ManageBucketsCard(onClick: () -> Unit) {
         onClick = onClick,
         modifier = Modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 48.dp)
-            .semantics { contentDescription = manageBucketsLabel },
+            .defaultMinSize(minHeight = 48.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surface
         )
