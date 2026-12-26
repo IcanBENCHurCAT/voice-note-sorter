@@ -10,7 +10,6 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -233,12 +232,12 @@ class NoteDetailActionItemTest {
         composeTestRule.onAllNodesWithContentDescription("Person: Alice").assertCountEquals(1)
         composeTestRule.onAllNodesWithContentDescription("Person: Alice", useUnmergedTree = true)
             .assertCountEquals(1)
-        composeTestRule.onAllNodesWithText("Alice", useUnmergedTree = true).assertCountEquals(0)
         composeTestRule.onNodeWithText("Alice").assertDoesNotExist()
 
         val chipNode = composeTestRule.onNodeWithContentDescription("Person: Alice")
             .assertIsDisplayed()
             .fetchSemanticsNode()
+        assertTrue("clearAndSetSemantics should drop child semantics in the merged tree", chipNode.children.isEmpty())
         assertEquals(listOf("Person: Alice"), chipNode.config.getOrNull(SemanticsProperties.ContentDescription))
         assertNull(chipNode.config.getOrNull(SemanticsProperties.Text))
     }
