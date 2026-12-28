@@ -55,6 +55,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -422,7 +423,10 @@ fun BulkReprocessCard(
                         .defaultMinSize(minHeight = 48.dp)
                         .semantics { contentDescription = resortDesc }
                 ) {
-                    Text(stringResource(R.string.action_resort_all_notes))
+                    Text(
+                        stringResource(R.string.action_resort_all_notes),
+                        modifier = Modifier.clearAndSetSemantics {}
+                    )
                 }
             }
         }
@@ -675,7 +679,10 @@ fun CapabilityItemCard(
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text(text = stringResource(R.string.action_download_model))
+                    Text(
+                        text = stringResource(R.string.action_download_model),
+                        modifier = Modifier.clearAndSetSemantics {}
+                    )
                 }
             } else if (status != CapabilityStatus.AVAILABLE || isDownloading) {
                 val statusNote = when {
@@ -885,7 +892,10 @@ fun StorageStatsCard(
                         .defaultMinSize(minHeight = 48.dp)
                         .semantics { contentDescription = deleteAllDesc }
                 ) {
-                    Text(stringResource(R.string.action_delete_all_notes))
+                    Text(
+                        stringResource(R.string.action_delete_all_notes),
+                        modifier = Modifier.clearAndSetSemantics {}
+                    )
                 }
 
                 if (!canDelete) {

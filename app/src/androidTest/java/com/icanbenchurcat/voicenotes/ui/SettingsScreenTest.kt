@@ -10,6 +10,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.getOrNull
@@ -38,6 +39,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.icanbenchurcat.voicenotes.ai.CapabilityStatus
 import com.icanbenchurcat.voicenotes.ai.Tier
 import com.icanbenchurcat.voicenotes.data.StorageStats
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -222,18 +224,26 @@ class SettingsScreenTest {
         // Scoped accessible download buttons >= 48dp tall
         composeTestRule.onNodeWithTag("settings_list")
             .performScrollToNode(hasContentDescription("Download AI feature for Note Summarization"))
-        composeTestRule.onNodeWithContentDescription("Download AI feature for Note Summarization")
+        val summarizerDownloadNode = composeTestRule.onNodeWithContentDescription("Download AI feature for Note Summarization")
             .assertIsDisplayed()
             .assertHeightIsAtLeast(48.dp)
-            .performClick()
+        assertNull(
+            "Download button should clear child Text semantics to avoid duplicate TalkBack announcement",
+            summarizerDownloadNode.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)
+        )
+        summarizerDownloadNode.performClick()
         assertTrue(summarizerDownloadClicked)
 
         composeTestRule.onNodeWithTag("settings_list")
             .performScrollToNode(hasContentDescription("Download AI feature for Action Item Extraction"))
-        composeTestRule.onNodeWithContentDescription("Download AI feature for Action Item Extraction")
+        val actionDownloadNode = composeTestRule.onNodeWithContentDescription("Download AI feature for Action Item Extraction")
             .assertIsDisplayed()
             .assertHeightIsAtLeast(48.dp)
-            .performClick()
+        assertNull(
+            "Download button should clear child Text semantics to avoid duplicate TalkBack announcement",
+            actionDownloadNode.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)
+        )
+        actionDownloadNode.performClick()
         assertTrue(actionDownloadClicked)
     }
 
@@ -255,10 +265,14 @@ class SettingsScreenTest {
 
         composeTestRule.onNodeWithTag("settings_list")
             .performScrollToNode(hasText("No voice notes or audio recordings to delete."))
-        composeTestRule.onNodeWithContentDescription("Delete all notes and audio")
+        val deleteAllButton = composeTestRule.onNodeWithContentDescription("Delete all notes and audio")
             .performScrollTo()
             .assertIsDisplayed()
             .assertIsNotEnabled()
+        assertNull(
+            "Delete all button should clear child Text semantics to avoid duplicate TalkBack announcement",
+            deleteAllButton.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)
+        )
         composeTestRule.onNodeWithText("No voice notes or audio recordings to delete.")
             .performScrollTo()
             .assertIsDisplayed()
@@ -404,5 +418,43 @@ class SettingsScreenTest {
         composeTestRule.onNodeWithText("Settings").assertIsDisplayed()
         composeTestRule.onNodeWithText("Buckets").assertDoesNotExist()
         composeTestRule.onNodeWithText("Manage buckets").assertDoesNotExist()
+    }
+
+    @Test
+    fun bulkReprocessButton_clearsChildTextSemantics_andPreservesRoleAndContentDescription() {
+        var resortClicked = false
+
+        composeTestRule.setContent {
+            SettingsScreen(
+                uiState = CapabilitySettingsUiState(
+                    tier = Tier.CORE,
+                    storageStats = StorageStats(
+                        audioSizeBytes = 0L,
+                        databaseSizeBytes = 0L,
+                        noteCount = 3
+                    )
+                ),
+                onBack = {},
+                onResortAllNotes = { resortClicked = true }
+            )
+        }
+
+        composeTestRule.onNodeWithTag("settings_list")
+            .performScrollToNode(hasContentDescription("Re-sort all notes with on-device AI"))
+        val resortButton = composeTestRule.onNodeWithContentDescription("Re-sort all notes with on-device AI")
+            .assertIsDisplayed()
+            .assertHeightIsAtLeast(48.dp)
+        val semanticsNode = resortButton.fetchSemanticsNode()
+        assertEquals(
+            listOf("Re-sort all notes with on-device AI"),
+            semanticsNode.config.getOrNull(SemanticsProperties.ContentDescription)
+        )
+        assertNull(
+            "Re-sort button should clear child Text semantics to avoid duplicate TalkBack announcement",
+            semanticsNode.config.getOrNull(SemanticsProperties.Text)
+        )
+        assertEquals(Role.Button, semanticsNode.config.getOrNull(SemanticsProperties.Role))
+        resortButton.performClick()
+        assertTrue(resortClicked)
     }
 }
