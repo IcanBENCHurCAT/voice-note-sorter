@@ -166,4 +166,13 @@
     <string name="settings_resort_progress_with_quota">Re-sorting %1$d of %2$d notes (%3$d quota pauses)…</string>
     <string name="action_cancel_resort">Cancel re-sort</string>
     <string name="cd_action_person">Person: %1$s</string>
+    <string name="suggested_tasks_heading">Suggested tasks</string>
+    <string name="suggested_tasks_summary">Suggested tasks (%1$d)</string>
+    <string name="action_approve_all">Approve all</string>
+    <string name="action_approve">Approve</string>
+    <string name="action_dismiss">Dismiss</string>
+    <string name="cd_approve_all_tasks">Approve all %1$d suggested tasks for %2$s</string>
+    <string name="cd_dismiss_all_tasks">Dismiss all %1$d suggested tasks for %2$s</string>
+    <string name="cd_approve_task">Approve suggested task: %1$s</string>
+    <string name="cd_dismiss_task">Dismiss suggested task: %1$s</string>
 </resources>

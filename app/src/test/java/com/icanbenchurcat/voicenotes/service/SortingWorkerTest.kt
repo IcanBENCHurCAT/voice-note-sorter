@@ -325,7 +325,7 @@ class SortingWorkerTest {
         )
 
         assertEquals(
-            "transcribe:OK,summarize:OK,actions:OK,bucket:FAILED,embed:SKIPPED",
+            "transcribe:OK,summarize:OK,actions:OK,actions_pending:1,bucket:FAILED,embed:SKIPPED",
             outcome2.updatedNote.stageStatus
         )
         assertEquals("Title", outcome2.updatedNote.title)
@@ -614,7 +614,7 @@ class SortingWorkerTest {
         assertEquals("FULL", outcome.updatedNote.tierUsed)
         assertEquals(NoteStatus.SORTED.name, outcome.updatedNote.status)
         assertEquals(
-            "transcribe:OK,summarize:OK,actions:OK,bucket:OK,embed:SKIPPED",
+            "transcribe:OK,summarize:OK,actions:OK,actions_pending:2,bucket:OK,embed:SKIPPED",
             outcome.updatedNote.stageStatus
         )
     }
@@ -1031,7 +1031,7 @@ class SortingWorkerTest {
             embedder = FakeEmbedder(exception = CapabilityBusyException())
         )
         assertEquals(
-            "transcribe:OK,summarize:OK,actions:OK,bucket:OK,embed:BUSY",
+            "transcribe:OK,summarize:OK,actions:OK,actions_pending:1,bucket:OK,embed:BUSY",
             busyOutcome.updatedNote.stageStatus
         )
         assertEquals("TASK", busyOutcome.updatedNote.bucketKind)
@@ -1336,7 +1336,7 @@ class SortingWorkerTest {
         assertEquals(proofreadTranscript, bucketer.lastTranscript)
 
         assertEquals(
-            "transcribe:OK,proofread:OK,summarize:OK,actions:OK,bucket:OK,embed:SKIPPED",
+            "transcribe:OK,proofread:OK,summarize:OK,actions:OK,actions_pending:1,bucket:OK,embed:SKIPPED",
             outcome.updatedNote.stageStatus
         )
         assertEquals("FULL", outcome.updatedNote.tierUsed)
@@ -1525,7 +1525,7 @@ class SortingWorkerTest {
         assertEquals(rawTranscript, extractor.lastTranscript)
         assertEquals(rawTranscript, bucketer.lastTranscript)
         assertEquals(
-            "transcribe:OK,proofread:FAILED,summarize:OK,actions:OK,bucket:OK,embed:SKIPPED",
+            "transcribe:OK,proofread:FAILED,summarize:OK,actions:OK,actions_pending:1,bucket:OK,embed:SKIPPED",
             outcome.updatedNote.stageStatus
         )
         assertEquals(NoteStatus.NEEDS_REVIEW.name, outcome.updatedNote.status)
@@ -1609,7 +1609,7 @@ class SortingWorkerTest {
         assertEquals(2, promptInputs.size)
         assertEquals(promptInputs[0], promptInputs[1])
         assertEquals(
-            "transcribe:OK,proofread:OK,summarize:OK,actions:OK,bucket:OK,embed:SKIPPED",
+            "transcribe:OK,proofread:OK,summarize:OK,actions:OK,actions_pending:2,bucket:OK,embed:SKIPPED",
             noteAfterRun2.stageStatus
         )
     }

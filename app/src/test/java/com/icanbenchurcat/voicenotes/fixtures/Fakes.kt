@@ -311,7 +311,7 @@ class InMemoryFakeNoteDao : NoteDao {
         actions.filter { it.noteId == noteId }.sortedBy { it.id }
 
     override suspend fun openActionsExcludingNote(excludeNoteId: Long): List<ActionItem> =
-        actions.filter { !it.done && it.noteId != excludeNoteId }.sortedBy { it.id }
+        actions.filter { !it.done && it.approved && it.noteId != excludeNoteId }.sortedBy { it.id }
 
     override suspend fun insertBucket(bucket: Bucket): Long {
         this.buckets[bucket.kind] = bucket
@@ -321,7 +321,7 @@ class InMemoryFakeNoteDao : NoteDao {
 
     override fun observeAllActions(): Flow<List<ActionItemWithNote>> =
         _actionsVersion.map {
-            actions.map { action ->
+            actions.filter { it.approved }.map { action ->
                 val noteTitle = notes[action.noteId]?.title.orEmpty()
                 ActionItemWithNote(
                     id = action.id,
@@ -330,10 +330,55 @@ class InMemoryFakeNoteDao : NoteDao {
                     dueAtEpochMs = action.dueAtEpochMs,
                     done = action.done,
                     noteTitle = noteTitle,
-                    person = action.person
+                    person = action.person,
+                    approved = action.approved
                 )
             }.sortedWith(compareBy<ActionItemWithNote> { it.done }.thenByDescending { it.id })
         }
+
+    override fun observePendingActions(): Flow<List<ActionItemWithNote>> =
+        _actionsVersion.map {
+            actions.filter { !it.approved }.map { action ->
+                val noteTitle = notes[action.noteId]?.title.orEmpty()
+                ActionItemWithNote(
+                    id = action.id,
+                    noteId = action.noteId,
+                    text = action.text,
+                    dueAtEpochMs = action.dueAtEpochMs,
+                    done = action.done,
+                    noteTitle = noteTitle,
+                    person = action.person,
+                    approved = action.approved
+                )
+            }.sortedBy { it.id }
+        }
+
+    override suspend fun approveAction(id: Long) {
+        val index = actions.indexOfFirst { it.id == id }
+        if (index != -1) {
+            actions[index] = actions[index].copy(approved = true)
+            _actionsVersion.value += 1
+        }
+    }
+
+    override suspend fun approveAllActionsForNote(noteId: Long) {
+        var changed = false
+        for (i in actions.indices) {
+            if (actions[i].noteId == noteId && !actions[i].approved) {
+                actions[i] = actions[i].copy(approved = true)
+                changed = true
+            }
+        }
+        if (changed) {
+            _actionsVersion.value += 1
+        }
+    }
+
+    override suspend fun dismissAllPendingActionsForNote(noteId: Long) {
+        if (actions.removeAll { it.noteId == noteId && !it.approved }) {
+            _actionsVersion.value += 1
+        }
+    }
 
     override suspend fun updateActionDone(id: Long, done: Boolean) {
         val index = actions.indexOfFirst { it.id == id }
