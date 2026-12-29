@@ -148,6 +148,7 @@ class NotesViewModel(
         }
 
     val tasks: Flow<List<ActionItemWithNote>> = dao.observeAllActions()
+    val pendingActions: Flow<List<ActionItemWithNote>> = dao.observePendingActions()
     val allTags: Flow<List<Tag>> = dao.observeAllTags()
     val allNoteTags: Flow<List<NoteTag>> = dao.observeAllNoteTags()
 
@@ -256,6 +257,10 @@ class MainActivity : ComponentActivity() {
                 val bucketManager = remember { BucketManager(dao) }
                 var showBucketManagementDialog by remember { mutableStateOf(false) }
                 val tasks by vm.tasks.collectAsState(initial = emptyList())
+                val pendingActions by vm.pendingActions.collectAsState(initial = emptyList())
+                val pendingActionsByNote = remember(pendingActions) {
+                    pendingActions.groupBy { it.noteId }
+                }
                 val allTags by vm.allTags.collectAsState(initial = emptyList())
                 val allNoteTags by vm.allNoteTags.collectAsState(initial = emptyList())
                 var deviceTier by remember { mutableStateOf<Tier?>(null) }
@@ -553,6 +558,17 @@ class MainActivity : ComponentActivity() {
                                             tasks = tasks,
                                             tags = allTags.map { it.name },
                                             noteTags = allNoteTags,
+                                            pendingActionsByNote = pendingActionsByNote,
+                                            onApproveAllActions = { noteId ->
+                                                scope.launch {
+                                                    dao.approveAllActionsForNote(noteId)
+                                                }
+                                            },
+                                            onDismissAllPendingActions = { noteId ->
+                                                scope.launch {
+                                                    dao.dismissAllPendingActionsForNote(noteId)
+                                                }
+                                            },
                                         ) { note ->
                                             backStack.add(NoteDetailKey(note.id))
                                         }
@@ -733,6 +749,21 @@ class MainActivity : ComponentActivity() {
                                                 onDeleteAction = { actionId ->
                                                     scope.launch {
                                                         dao.deleteActionById(actionId)
+                                                    }
+                                                },
+                                                onApproveAction = { actionId ->
+                                                    scope.launch {
+                                                        dao.approveAction(actionId)
+                                                    }
+                                                },
+                                                onApproveAllActions = {
+                                                    scope.launch {
+                                                        dao.approveAllActionsForNote(note.id)
+                                                    }
+                                                },
+                                                onDismissAllPendingActions = {
+                                                    scope.launch {
+                                                        dao.dismissAllPendingActionsForNote(note.id)
                                                     }
                                                 },
                                                 onDeleteNote = {

@@ -525,7 +525,8 @@ class SortingWorker(
                                 text = item.text,
                                 dueAtEpochMs = item.dueAtEpochMs,
                                 done = existing?.done ?: false,
-                                person = item.person
+                                person = item.person,
+                                approved = existing?.approved ?: !stage3ModelSucceeded
                             )
                         }
                         dao?.deleteActionsForNote(currentNote.id)
@@ -533,6 +534,10 @@ class SortingWorker(
                             dao?.insertActions(actionsToPersist)
                         }
                         persistedActions = dao?.actionsFor(currentNote.id) ?: actionsToPersist
+                        val pendingCount = actionsToPersist.count { !it.approved }
+                        if (pendingCount > 0) {
+                            stages += "actions_pending:$pendingCount"
+                        }
                     }
                     currentNote = currentNote.copy(stageStatus = stages.joinToString(","))
                 } catch (e: CancellationException) {
@@ -596,13 +601,13 @@ class SortingWorker(
                     val assignment = rawAssignment?.let { raw ->
                         if (
                             raw.bucketKind == "INBOX" &&
-                            persistedActions.isNotEmpty() &&
+                            persistedActions.any { it.approved } &&
                             profile.buckets.any { it.kind == "TASK" }
                         ) {
                             raw.copy(
                                 bucketKind = "TASK",
                                 confidence = 0.8f,
-                                score = persistedActions.size,
+                                score = persistedActions.count { it.approved },
                                 needsReview = false
                             )
                         } else {

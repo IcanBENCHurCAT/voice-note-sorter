@@ -90,19 +90,43 @@ interface NoteDao {
     @Query("SELECT * FROM action_items WHERE noteId = :noteId ORDER BY id ASC")
     suspend fun actionsFor(noteId: Long): List<ActionItem>
 
-    @Query("SELECT * FROM action_items WHERE done = 0 AND noteId != :excludeNoteId ORDER BY id ASC")
+    @Query("SELECT * FROM action_items WHERE done = 0 AND approved = 1 AND noteId != :excludeNoteId ORDER BY id ASC")
     suspend fun openActionsExcludingNote(excludeNoteId: Long): List<ActionItem>
 
     @Query(
         """
         SELECT action_items.id, action_items.noteId, action_items.text, action_items.dueAtEpochMs,
-               action_items.done, COALESCE(notes.title, '') AS noteTitle, action_items.person
+               action_items.done, COALESCE(notes.title, '') AS noteTitle, action_items.person,
+               action_items.approved
         FROM action_items
         LEFT JOIN notes ON action_items.noteId = notes.id
+        WHERE action_items.approved = 1
         ORDER BY action_items.done ASC, action_items.id DESC
         """
     )
     fun observeAllActions(): Flow<List<ActionItemWithNote>>
+
+    @Query(
+        """
+        SELECT action_items.id, action_items.noteId, action_items.text, action_items.dueAtEpochMs,
+               action_items.done, COALESCE(notes.title, '') AS noteTitle, action_items.person,
+               action_items.approved
+        FROM action_items
+        LEFT JOIN notes ON action_items.noteId = notes.id
+        WHERE action_items.approved = 0
+        ORDER BY action_items.id ASC
+        """
+    )
+    fun observePendingActions(): Flow<List<ActionItemWithNote>>
+
+    @Query("UPDATE action_items SET approved = 1 WHERE id = :id")
+    suspend fun approveAction(id: Long)
+
+    @Query("UPDATE action_items SET approved = 1 WHERE noteId = :noteId AND approved = 0")
+    suspend fun approveAllActionsForNote(noteId: Long)
+
+    @Query("DELETE FROM action_items WHERE noteId = :noteId AND approved = 0")
+    suspend fun dismissAllPendingActionsForNote(noteId: Long)
 
     @Query("UPDATE action_items SET done = :done WHERE id = :id")
     suspend fun updateActionDone(id: Long, done: Boolean)

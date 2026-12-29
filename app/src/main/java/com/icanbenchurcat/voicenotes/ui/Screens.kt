@@ -106,6 +106,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -238,6 +239,7 @@ private fun NoteFilterChip(
 /** Notes list: filed cards, newest first. The bucket chip and the tier
  *  marker are shown on purpose - the demo value of this app is that the
  *  user (and the developer reading the code) can see what the ladder did. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun NotesListScreen(
     notes: List<Note>,
@@ -247,6 +249,9 @@ fun NotesListScreen(
     tasks: List<ActionItemWithNote> = emptyList(),
     tags: List<String> = emptyList(),
     noteTags: List<NoteTag> = emptyList(),
+    pendingActionsByNote: Map<Long, List<ActionItemWithNote>> = emptyMap(),
+    onApproveAllActions: (Long) -> Unit = {},
+    onDismissAllPendingActions: (Long) -> Unit = {},
     onOpen: (Note) -> Unit
 ) {
     var selectedBucketKind by rememberSaveable { mutableStateOf<String?>(null) }
@@ -684,6 +689,72 @@ fun NotesListScreen(
                                 }
                             }
                         }
+
+                        val pendingForNote = pendingActionsByNote[note.id].orEmpty()
+                        if (pendingForNote.isNotEmpty()) {
+                            val noteLabel = note.title.ifBlank { "Untitled note" }
+                            val approveAllDesc = stringResource(
+                                R.string.cd_approve_all_tasks,
+                                pendingForNote.size,
+                                noteLabel
+                            )
+                            val dismissAllDesc = stringResource(
+                                R.string.cd_dismiss_all_tasks,
+                                pendingForNote.size,
+                                noteLabel
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Surface(
+                                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("pending_actions_bar_${note.id}")
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = stringResource(
+                                            R.string.suggested_tasks_summary,
+                                            pendingForNote.size
+                                        ),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                                    )
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        FilledTonalButton(
+                                            onClick = { onApproveAllActions(note.id) },
+                                            modifier = Modifier
+                                                .defaultMinSize(minHeight = 48.dp)
+                                                .testTag("approve_all_actions_${note.id}")
+                                                .semantics { contentDescription = approveAllDesc }
+                                        ) {
+                                            Text(
+                                                text = stringResource(R.string.action_approve_all),
+                                                modifier = Modifier.clearAndSetSemantics {}
+                                            )
+                                        }
+                                        OutlinedButton(
+                                            onClick = { onDismissAllPendingActions(note.id) },
+                                            modifier = Modifier
+                                                .defaultMinSize(minHeight = 48.dp)
+                                                .testTag("dismiss_pending_actions_${note.id}")
+                                                .semantics { contentDescription = dismissAllDesc }
+                                        ) {
+                                            Text(
+                                                text = stringResource(R.string.action_dismiss),
+                                                modifier = Modifier.clearAndSetSemantics {}
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -715,6 +786,9 @@ fun NoteDetailScreen(
     onAddAction: (text: String, dueAtEpochMs: Long?) -> Unit = { _, _ -> },
     onUpdateAction: (id: Long, text: String, dueAtEpochMs: Long?) -> Unit = { _, _, _ -> },
     onDeleteAction: (id: Long) -> Unit = {},
+    onApproveAction: (id: Long) -> Unit = {},
+    onApproveAllActions: () -> Unit = {},
+    onDismissAllPendingActions: () -> Unit = {},
     onDeleteNote: () -> Unit = {},
     audioPlaybackState: AudioPlaybackState = rememberAudioPlayerState(note.audioPath),
     onSaveEdit: (title: String, transcript: String) -> Unit = { _, _ -> },
@@ -1271,6 +1345,124 @@ fun NoteDetailScreen(
                 }
             }
         }
+        val (confirmedActions, pendingProposals) = remember(actions) {
+            actions.partition { it.approved }
+        }
+        if (pendingProposals.isNotEmpty()) {
+            val noteLabel = note.title.ifBlank { "Untitled note" }
+            val approveAllDesc = stringResource(
+                R.string.cd_approve_all_tasks,
+                pendingProposals.size,
+                noteLabel
+            )
+            val dismissAllDesc = stringResource(
+                R.string.cd_dismiss_all_tasks,
+                pendingProposals.size,
+                noteLabel
+            )
+            Card(
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 16.dp)
+                    .testTag("suggested_tasks_section")
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.suggested_tasks_heading),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        FilledTonalButton(
+                            onClick = onApproveAllActions,
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("detail_approve_all_actions")
+                                .semantics { contentDescription = approveAllDesc }
+                        ) {
+                            Text(
+                                text = stringResource(R.string.action_approve_all),
+                                modifier = Modifier.clearAndSetSemantics {}
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = onDismissAllPendingActions,
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("detail_dismiss_all_actions")
+                                .semantics { contentDescription = dismissAllDesc }
+                        ) {
+                            Text(
+                                text = stringResource(R.string.action_dismiss),
+                                modifier = Modifier.clearAndSetSemantics {}
+                            )
+                        }
+                    }
+                    pendingProposals.forEach { proposal ->
+                        val approveDesc = stringResource(R.string.cd_approve_task, proposal.text)
+                        val dismissDesc = stringResource(R.string.cd_dismiss_task, proposal.text)
+                        Surface(
+                            color = MaterialTheme.colorScheme.surface,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = proposal.text,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                ActionDueDateBadge(dueAtEpochMs = proposal.dueAtEpochMs)
+                                ActionPersonChip(person = proposal.person)
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    FilledTonalButton(
+                                        onClick = { onApproveAction(proposal.id) },
+                                        modifier = Modifier
+                                            .defaultMinSize(minHeight = 48.dp)
+                                            .testTag("approve_action_${proposal.id}")
+                                            .semantics { contentDescription = approveDesc }
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.action_approve),
+                                            modifier = Modifier.clearAndSetSemantics {}
+                                        )
+                                    }
+                                    OutlinedButton(
+                                        onClick = { onDeleteAction(proposal.id) },
+                                        modifier = Modifier
+                                            .defaultMinSize(minHeight = 48.dp)
+                                            .testTag("dismiss_action_${proposal.id}")
+                                            .semantics { contentDescription = dismissDesc }
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.action_dismiss),
+                                            modifier = Modifier.clearAndSetSemantics {}
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1314,7 +1506,7 @@ fun NoteDetailScreen(
                 modifier = Modifier.padding(bottom = 8.dp)
             )
         }
-        actions.forEach { item ->
+        confirmedActions.forEach { item ->
             if (editingActionId == item.id) {
                 InlineActionItemEditor(
                     editorKey = "edit_${note.id}_${item.id}",
