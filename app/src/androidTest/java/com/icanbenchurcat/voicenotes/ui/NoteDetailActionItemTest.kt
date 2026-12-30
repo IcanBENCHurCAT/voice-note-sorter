@@ -178,8 +178,12 @@ class NoteDetailActionItemTest {
         // Verify exact shared due formatter output and >= 48dp touch targets
         val expectedDueLabel = "Due: ${NoteCardFormatting.formatDueDate(friday5pmEpochMs)}"
         composeTestRule.onNodeWithText(expectedDueLabel).performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithContentDescription("Add action item")
+        val addActionButton = composeTestRule.onNodeWithContentDescription("Add action item")
             .assertHeightIsAtLeast(48.dp)
+        assertNull(
+            "Add action item button should clear child Text semantics to avoid duplicate TalkBack announcement",
+            addActionButton.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)
+        )
         composeTestRule.onNodeWithContentDescription("Edit due date: ${NoteCardFormatting.formatDueDate(friday5pmEpochMs)}")
             .assertHeightIsAtLeast(48.dp)
         composeTestRule.onNodeWithContentDescription("Edit action item: Call electrician")
