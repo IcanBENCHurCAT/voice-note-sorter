@@ -891,7 +891,10 @@ fun NoteDetailScreen(
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
                     modifier = Modifier.semantics { contentDescription = "Confirm delete note" }
                 ) {
-                    Text(stringResource(R.string.dialog_delete_confirm))
+                    Text(
+                        stringResource(R.string.dialog_delete_confirm),
+                        modifier = Modifier.clearAndSetSemantics {}
+                    )
                 }
             },
             dismissButton = {
@@ -899,7 +902,10 @@ fun NoteDetailScreen(
                     onClick = { showDeleteConfirmDialog = false },
                     modifier = Modifier.semantics { contentDescription = "Cancel delete note" }
                 ) {
-                    Text(stringResource(R.string.dialog_cancel))
+                    Text(
+                        stringResource(R.string.dialog_cancel),
+                        modifier = Modifier.clearAndSetSemantics {}
+                    )
                 }
             }
         )
@@ -970,7 +976,11 @@ fun NoteDetailScreen(
                                 onClick = onBack,
                                 modifier = Modifier.semantics { contentDescription = "Navigate back" }
                             ) {
-                                Text("←", style = MaterialTheme.typography.titleLarge)
+                                Text(
+                                    "←",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    modifier = Modifier.clearAndSetSemantics {}
+                                )
                             }
                         }
                     },
@@ -1179,7 +1189,10 @@ fun NoteDetailScreen(
                         .defaultMinSize(minHeight = 48.dp)
                         .semantics { contentDescription = "Add tag" }
                 ) {
-                    Text(stringResource(R.string.action_add_tag))
+                    Text(
+                        stringResource(R.string.action_add_tag),
+                        modifier = Modifier.clearAndSetSemantics {}
+                    )
                 }
             }
         }
@@ -1489,7 +1502,10 @@ fun NoteDetailScreen(
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(modifier = Modifier.width(4.dp))
-                Text(stringResource(R.string.action_item_add))
+                Text(
+                    stringResource(R.string.action_item_add),
+                    modifier = Modifier.clearAndSetSemantics {}
+                )
             }
         }
         if (isAddingAction) {

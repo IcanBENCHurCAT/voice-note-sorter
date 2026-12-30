@@ -5,6 +5,8 @@ package com.icanbenchurcat.voicenotes.ui
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
@@ -25,6 +27,7 @@ import com.icanbenchurcat.voicenotes.data.Note
 import com.icanbenchurcat.voicenotes.data.NoteStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -56,6 +59,12 @@ class NoteDetailEditModeTest {
 
         // Read mode displays read actions and title
         composeTestRule.onNodeWithText("Original Note Title").assertIsDisplayed()
+        val navigateBackButton = composeTestRule.onNodeWithContentDescription("Navigate back")
+            .assertIsDisplayed()
+        assertNull(
+            "Navigate back button should clear child Text semantics to avoid duplicate TalkBack announcement",
+            navigateBackButton.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)
+        )
         composeTestRule.onNodeWithContentDescription("Edit note").assertIsDisplayed().performClick()
 
         // Contextual edit TopAppBar replaces read-mode header & actions
@@ -220,7 +229,12 @@ class NoteDetailEditModeTest {
         composeTestRule.onNodeWithContentDescription("Edit transcript input").performTextReplacement("Updated transcript")
         composeTestRule.onNodeWithContentDescription("Remove tag beta").performClick()
         composeTestRule.onNodeWithContentDescription("Add tag input").performTextInput("#gamma")
-        composeTestRule.onNodeWithContentDescription("Add tag").performClick()
+        val addTagButton = composeTestRule.onNodeWithContentDescription("Add tag")
+        assertNull(
+            "Add tag button should clear child Text semantics to avoid duplicate TalkBack announcement",
+            addTagButton.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)
+        )
+        addTagButton.performClick()
 
         composeTestRule.onNodeWithContentDescription("Save edited note").performClick()
 

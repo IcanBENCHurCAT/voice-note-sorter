@@ -24,11 +24,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Density
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -190,7 +193,19 @@ class NoteDetailVisualCraftTest {
 
         // Confirmation dialog is shown
         composeTestRule.onNodeWithText("Delete note?").assertIsDisplayed()
-        composeTestRule.onNodeWithContentDescription("Confirm delete note").performClick()
+        val cancelDeleteButton = composeTestRule.onNodeWithContentDescription("Cancel delete note")
+            .assertIsDisplayed()
+        assertNull(
+            "Cancel delete button should clear child Text semantics to avoid duplicate TalkBack announcement",
+            cancelDeleteButton.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)
+        )
+        val confirmDeleteButton = composeTestRule.onNodeWithContentDescription("Confirm delete note")
+            .assertIsDisplayed()
+        assertNull(
+            "Confirm delete button should clear child Text semantics to avoid duplicate TalkBack announcement",
+            confirmDeleteButton.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)
+        )
+        confirmDeleteButton.performClick()
         assertTrue("onDeleteNote callback should be invoked", deletedNote)
     }
 
