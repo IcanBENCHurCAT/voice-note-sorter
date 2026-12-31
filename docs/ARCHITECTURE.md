@@ -91,7 +91,7 @@ actually got, not the tier the marketing page promised.
   transcript, title, summary, bucketKind, tierUsed, stageStatus,
   status (RECORDED / TRANSCRIBED / SORTED / NEEDS_REVIEW)
 - `Bucket` - id, name, kind (IDEA / TASK / NOTE / LIST / INBOX / custom)
-- `ActionItem` - id, noteId, text, dueAt (nullable), done
+- `ActionItem` - id, noteId, text, dueAt (nullable), done, person (nullable, Room schema v5 / `MIGRATION_4_5`), approved (Room schema v6 / `MIGRATION_5_6`; model-extracted actions start unapproved/pending until the user approves, while existing and heuristic-fallback rows default approved)
 - `Tag`, `NoteTag` - free-form labels, many-to-many
 - `NoteFts` - FTS4 table over title, transcript, summary
 - `NoteEmbedding` - `noteId` (PK), `modelId`, `dimension`, `vectorBlob` (little-endian floats), `updatedAtEpochMs`; isolated by `modelId` and deleted atomically in note cascades (`NoteDeletionCoordinator`)

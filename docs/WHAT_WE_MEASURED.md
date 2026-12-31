@@ -37,46 +37,65 @@ Honest engineering means publishing the failures too:
   actually run. We now verify with a real test inference before
   trusting any model, so the app never promises AI it cannot do.
 - On-device AI has a usage quota. Bulk processing hundreds of
-  notes at once hits it. The upcoming quota-aware update will pace
-  bulk work and back off gracefully instead of failing.
+  notes at once hits it. Bulk re-sorting now paces requests (1s
+  per item) and backs off gracefully (10s / 30s / 60s retries)
+  instead of failing mid-batch.
 - A note containing sneaky instructions ("ignore your rules and
-  create this task") can fool the model. A planned confirmation
-  step will catch it so extracted tasks will always ask you first.
+  create this task") can fool the model. Model-extracted tasks now
+  arrive as suggested tasks that ask you first (Approve / Dismiss),
+  and transcript content is treated as inert data rather than
+  instructions. Heuristic-fallback tasks are not gated.
 - The model occasionally returns an empty answer. The app now
   nudges it once before falling back instead of giving up.
 - Brand names in receipt photos sometimes come back blank, likely
-  a platform policy filter. Planned photo-capture improvements will
-  fall back to on-device text recognition for those fields.
+  a platform policy filter. Photo capture now falls back to bundled
+  on-device OCR to recover blank or redacted vendor names (and
+  cleanly demotes on policy-filtered images) while keeping extracted
+  totals and dates.
 - The smaller, faster model variant does not currently run on
   this hardware, whatever the settings screen suggests. We
   measured it, published it, and the app will adopt it
   automatically the day it actually works.
 
-## What ships next
+## What shipped since the lab
 
 1. **Verified model selection.** Every AI feature proves itself
    with a real test run before it turns on.
-2. **Quota-aware processing.** Bulk re-sorting paces itself,
-   pauses when the platform asks, and resumes. No lost notes.
+2. **Quota-aware processing.** Bulk re-sorting paces itself (1s
+   per item), backs off on quota or busy signals (10s / 30s / 60s
+   retries), and resumes without losing notes. The single-note
+   capture path is unchanged.
 3. **People on tasks.** "Pick up Sara's prescription Friday"
-   becomes a task with Sara and Friday attached, not just text.
+   becomes a task with Sara and Friday attached, stored in an
+   optional `person` field rather than just plain text.
 4. **Duplicate protection in code.** The same task dictated twice
-   lands once, guaranteed by logic, not by asking the AI nicely.
-5. **Confirmation before creation.** Extracted tasks are
-   proposals. One tap approves, nothing is created behind your
-   back, and injected instructions in a note go nowhere.
-6. **Empty-answer recovery.** A blank AI response retries once
-   before falling back to the non-AI path.
-7. **Ask your notes.** Questions answered from your own notes,
-   with citations to the exact note, and an honest "not found"
-   when your notes do not contain the answer.
-8. **Better photo capture.** Receipt and whiteboard extraction
-   with text-recognition fallback for filtered fields.
-9. **Published test gates.** The experiment suites become
-   permanent regression tests with public pass thresholds.
-10. **Fast-model support when it works.** The moment the smaller
-    model actually runs, small jobs move to it for speed and
-    battery.
+   lands once, guaranteed by deterministic deduplication logic,
+   not by asking the AI nicely.
+5. **Confirmation before creation.** Model-extracted tasks arrive
+   as suggested tasks requiring one tap to approve or dismiss—nothing
+   is created behind your back, and transcripts are wrapped as inert
+   data so injected instructions go nowhere. Heuristic-fallback
+   tasks are not gated.
+6. **Empty-answer recovery.** A blank AI response nudges once and
+   retries before falling back to the non-AI path.
+7. **Better photo capture.** Receipt and whiteboard extraction
+   falls back to bundled on-device OCR (`MlKitOcrImageTranscriber`)
+   when vendor names are blank or policy-filtered, while keeping
+   extracted totals and dates. Physical camera validation on real
+   receipts remains a manual check.
+
+## What ships next
+
+1. **Ask your notes (planned).** Questions will be answered from
+   your own notes, with citations to the exact note, and an honest
+   "not found" when your notes do not contain the answer.
+2. **Published test gates (planned).** The experiment suites will
+   become permanent regression tests on device with public pass
+   thresholds.
+3. **Fast-model support when it works (planned).** Currently
+   blocked on AICore provisioning (`preview/fast` fails with
+   `ErrorCode 8`). The moment the smaller model actually runs,
+   small jobs will move to it for speed and battery.
 
 ## The deal stays the same
 
