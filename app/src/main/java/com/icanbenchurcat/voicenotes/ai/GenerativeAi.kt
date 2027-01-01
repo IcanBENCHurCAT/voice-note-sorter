@@ -1778,7 +1778,7 @@ class NanoImageTranscriber(
     }
 }
 
-private fun stripCodeFences(raw: String): String {
+internal fun stripCodeFences(raw: String): String {
     val trimmed = raw.trim()
     if (!trimmed.startsWith("```")) return trimmed
     val lines = trimmed.lines()
