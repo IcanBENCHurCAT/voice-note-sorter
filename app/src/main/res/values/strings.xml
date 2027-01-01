@@ -175,4 +175,11 @@
     <string name="cd_dismiss_all_tasks">Dismiss all %1$d suggested tasks for %2$s</string>
     <string name="cd_approve_task">Approve suggested task: %1$s</string>
     <string name="cd_dismiss_task">Dismiss suggested task: %1$s</string>
+    <string name="search_or_ask_hint">Search or ask your notes…</string>
+    <string name="action_ask_my_notes">Ask my notes</string>
+    <string name="ask_notes_loading">Searching your notes on-device…</string>
+    <string name="ask_notes_answer_heading">Answer from your notes</string>
+    <string name="ask_notes_sources_heading">Sources</string>
+    <string name="ask_notes_not_found_caption">Your notes did not contain a grounded answer to this question.</string>
+    <string name="cd_dismiss_ask_answer">Dismiss answer</string>
 </resources>

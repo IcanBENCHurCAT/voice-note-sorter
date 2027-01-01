@@ -71,8 +71,12 @@ import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.ui.NavDisplay
+import com.icanbenchurcat.voicenotes.ai.AskNotesUseCase
 import com.icanbenchurcat.voicenotes.ai.CapabilityProbe
 import com.icanbenchurcat.voicenotes.ai.CapabilityStatus
+import com.icanbenchurcat.voicenotes.ai.NanoNoteQuestionAnswerer
+import com.icanbenchurcat.voicenotes.ai.RagAnswerResult
+import com.icanbenchurcat.voicenotes.ai.SearchOnlyNoteQuestionAnswerer
 import com.icanbenchurcat.voicenotes.ai.Tier
 import com.icanbenchurcat.voicenotes.capture.CaptureSessionState
 import com.icanbenchurcat.voicenotes.capture.ImageFileManager
@@ -100,6 +104,7 @@ import com.icanbenchurcat.voicenotes.service.BulkReprocessCoordinator
 import com.icanbenchurcat.voicenotes.service.BulkReprocessWorker
 import androidx.work.WorkManager
 import com.icanbenchurcat.voicenotes.ui.ActiveRecordingBanner
+import com.icanbenchurcat.voicenotes.ui.AskNotesUiState
 import com.icanbenchurcat.voicenotes.ui.BucketManagementDialog
 import com.icanbenchurcat.voicenotes.ui.CapabilitySettingsUiState
 import com.icanbenchurcat.voicenotes.ui.NoteDetailScreen
@@ -109,8 +114,10 @@ import com.icanbenchurcat.voicenotes.ui.RootTopAppBar
 import com.icanbenchurcat.voicenotes.ui.SettingsScreen
 import com.icanbenchurcat.voicenotes.ui.TasksScreen
 import com.icanbenchurcat.voicenotes.ui.theme.VoiceNoteSorterTheme
+import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -137,10 +144,15 @@ data class NoteDetailKey(val noteId: Long) : NavKey
 @OptIn(ExperimentalCoroutinesApi::class)
 class NotesViewModel(
     private val dao: NoteDao,
-    private val searchRepo: SearchRepository = DefaultSearchRepository(dao)
+    private val searchRepo: SearchRepository = DefaultSearchRepository(dao),
+    private val askNotesUseCase: AskNotesUseCase = AskNotesUseCase(searchRepo, SearchOnlyNoteQuestionAnswerer)
 ) : ViewModel() {
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
+
+    private val _askNotesState = MutableStateFlow<AskNotesUiState>(AskNotesUiState.Idle)
+    val askNotesState: StateFlow<AskNotesUiState> = _askNotesState.asStateFlow()
+    private var askJob: Job? = null
 
     val notes: Flow<List<Note>> = _searchQuery
         .flatMapLatest { query ->
@@ -153,7 +165,34 @@ class NotesViewModel(
     val allNoteTags: Flow<List<NoteTag>> = dao.observeAllNoteTags()
 
     fun onSearchQueryChange(query: String) {
+        if (_searchQuery.value != query) {
+            clearAskNotes()
+        }
         _searchQuery.value = query
+    }
+
+    fun clearAskNotes() {
+        askJob?.cancel()
+        askJob = null
+        _askNotesState.value = AskNotesUiState.Idle
+    }
+
+    fun askNotes(question: String = _searchQuery.value) {
+        val trimmed = question.trim()
+        if (trimmed.isEmpty()) {
+            clearAskNotes()
+            return
+        }
+        askJob?.cancel()
+        _askNotesState.value = AskNotesUiState.Loading
+        askJob = viewModelScope.launch {
+            val result = askNotesUseCase.ask(trimmed)
+            _askNotesState.value = if (result is RagAnswerResult.Unavailable) {
+                AskNotesUiState.Idle
+            } else {
+                AskNotesUiState.Ready(result)
+            }
+        }
     }
 }
 
@@ -251,7 +290,14 @@ class MainActivity : ComponentActivity() {
                     )
                 }
                 val backStack = rememberNavBackStack(NotesListKey)
-                val vm = remember { NotesViewModel(dao) }
+                val vm = remember {
+                    val searchRepo = DefaultSearchRepository(dao)
+                    NotesViewModel(
+                        dao = dao,
+                        searchRepo = searchRepo,
+                        askNotesUseCase = AskNotesUseCase(searchRepo, NanoNoteQuestionAnswerer())
+                    )
+                }
                 val notes by vm.notes.collectAsState(initial = emptyList())
                 val buckets by dao.observeAllBuckets().collectAsState(initial = emptyList())
                 val bucketManager = remember { BucketManager(dao) }
@@ -550,6 +596,8 @@ class MainActivity : ComponentActivity() {
                                 entryProvider = entryProvider {
                                     entry<NotesListKey> {
                                         val searchQuery by vm.searchQuery.collectAsState()
+                                        val askNotesState by vm.askNotesState.collectAsState()
+                                        val canAskNotes = deviceTier == Tier.FULL
                                         NotesListScreen(
                                             notes = notes,
                                             searchQuery = searchQuery,
@@ -559,6 +607,13 @@ class MainActivity : ComponentActivity() {
                                             tags = allTags.map { it.name },
                                             noteTags = allNoteTags,
                                             pendingActionsByNote = pendingActionsByNote,
+                                            canAskNotes = canAskNotes,
+                                            askNotesState = askNotesState,
+                                            onAskNotes = { vm.askNotes(searchQuery) },
+                                            onClearAskNotes = vm::clearAskNotes,
+                                            onOpenCitedNote = { noteId ->
+                                                backStack.add(NoteDetailKey(noteId))
+                                            },
                                             onApproveAllActions = { noteId ->
                                                 scope.launch {
                                                     dao.approveAllActionsForNote(noteId)

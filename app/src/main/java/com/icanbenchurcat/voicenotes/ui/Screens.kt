@@ -119,6 +119,7 @@ import androidx.compose.foundation.verticalScroll
 import com.icanbenchurcat.voicenotes.R
 import com.icanbenchurcat.voicenotes.ai.CapabilityStatus
 import com.icanbenchurcat.voicenotes.ai.DefaultBucketProfileProvider
+import com.icanbenchurcat.voicenotes.ai.RagAnswerResult
 import com.icanbenchurcat.voicenotes.ai.Tier
 import com.icanbenchurcat.voicenotes.audio.AudioPlaybackState
 import com.icanbenchurcat.voicenotes.audio.PlaybackStatus
@@ -236,6 +237,151 @@ private fun NoteFilterChip(
     )
 }
 
+sealed interface AskNotesUiState {
+    data object Idle : AskNotesUiState
+    data object Loading : AskNotesUiState
+    data class Ready(val result: RagAnswerResult) : AskNotesUiState
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AskNotesResultCard(
+    state: AskNotesUiState,
+    onDismiss: () -> Unit,
+    onOpenCitedNote: (Long) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    if (state is AskNotesUiState.Idle) return
+    if (state is AskNotesUiState.Ready && state.result is RagAnswerResult.Unavailable) return
+
+    Card(
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.secondaryContainer
+        ),
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .testTag("ask_notes_card")
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            when (state) {
+                AskNotesUiState.Idle -> Unit
+                AskNotesUiState.Loading -> {
+                    Text(
+                        text = stringResource(R.string.ask_notes_loading),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
+                is AskNotesUiState.Ready -> {
+                    when (val result = state.result) {
+                        is RagAnswerResult.Answered -> {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.ask_notes_answer_heading),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                                )
+                                val dismissDesc = stringResource(R.string.cd_dismiss_ask_answer)
+                                IconButton(
+                                    onClick = onDismiss,
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .semantics { contentDescription = dismissDesc }
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSecondaryContainer
+                                    )
+                                }
+                            }
+                            Text(
+                                text = result.answerText,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.testTag("ask_notes_answer")
+                            )
+                            if (result.citations.isNotEmpty()) {
+                                Spacer(modifier = Modifier.height(10.dp))
+                                Text(
+                                    text = stringResource(R.string.ask_notes_sources_heading),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    result.citations.forEach { citation ->
+                                        AssistChip(
+                                            onClick = { onOpenCitedNote(citation.noteId) },
+                                            label = {
+                                                Text(
+                                                    text = "[note-${citation.noteId}] ${citation.title}",
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            },
+                                            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        is RagAnswerResult.NotFound -> {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.ask_notes_answer_heading),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                                )
+                                val dismissDesc = stringResource(R.string.cd_dismiss_ask_answer)
+                                IconButton(
+                                    onClick = onDismiss,
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .semantics { contentDescription = dismissDesc }
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSecondaryContainer
+                                    )
+                                }
+                            }
+                            Text(
+                                text = result.message,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.testTag("ask_notes_not_found")
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = stringResource(R.string.ask_notes_not_found_caption),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                        }
+                        is RagAnswerResult.Unavailable -> Unit
+                    }
+                }
+            }
+        }
+    }
+}
+
 /** Notes list: filed cards, newest first. The bucket chip and the tier
  *  marker are shown on purpose - the demo value of this app is that the
  *  user (and the developer reading the code) can see what the ladder did. */
@@ -250,6 +396,11 @@ fun NotesListScreen(
     tags: List<String> = emptyList(),
     noteTags: List<NoteTag> = emptyList(),
     pendingActionsByNote: Map<Long, List<ActionItemWithNote>> = emptyMap(),
+    canAskNotes: Boolean = false,
+    askNotesState: AskNotesUiState = AskNotesUiState.Idle,
+    onAskNotes: () -> Unit = {},
+    onClearAskNotes: () -> Unit = {},
+    onOpenCitedNote: (Long) -> Unit = {},
     onApproveAllActions: (Long) -> Unit = {},
     onDismissAllPendingActions: (Long) -> Unit = {},
     onOpen: (Note) -> Unit
@@ -366,11 +517,21 @@ fun NotesListScreen(
             ),
             placeholder = {
                 Text(
-                    text = stringResource(R.string.search_hint),
+                    text = stringResource(
+                        if (canAskNotes) R.string.search_or_ask_hint else R.string.search_hint
+                    ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             },
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(
+                onSearch = {
+                    if (canAskNotes && isSearching) {
+                        onAskNotes()
+                    }
+                }
+            ),
             leadingIcon = {
                 Icon(
                     imageVector = Icons.Default.Search,
@@ -397,6 +558,33 @@ fun NotesListScreen(
                 }
             }
         )
+
+        if (canAskNotes && isSearching) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.Start
+            ) {
+                FilledTonalButton(
+                    onClick = onAskNotes,
+                    enabled = askNotesState !is AskNotesUiState.Loading,
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("ask_notes_button")
+                ) {
+                    Text(stringResource(R.string.action_ask_my_notes))
+                }
+            }
+        }
+
+        if (canAskNotes && askNotesState !is AskNotesUiState.Idle) {
+            AskNotesResultCard(
+                state = askNotesState,
+                onDismiss = onClearAskNotes,
+                onOpenCitedNote = onOpenCitedNote
+            )
+        }
 
         // Horizontal filter bar: All, Needs review, and bucket chips
         Row(

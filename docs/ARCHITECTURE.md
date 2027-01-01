@@ -130,6 +130,15 @@ Implemented today, in `:app`:
   `:app` because its signature returns `Note`, a Room entity; it is
   not a pure contract and does not belong in `:extension-api`
   (ADR 0011).
+- `NoteQuestionAnswerer` & `AskNotesUseCase` - on-device retrieval-augmented
+  question answering over `SearchRepository` results (`#202`). Tier 3 uses
+  `NanoNoteQuestionAnswerer` (via `GenAiPromptClient`, citing exact
+  `[note-<id>]` references validated against retrieved context IDs, replying
+  `NOT FOUND in documents` when unanswerable, escaping `<note>`/`<notes>` tags
+  for injection safety, and performing one empty-generation nudge retry).
+  Lower tiers and `BUSY`/`DOWNLOADABLE`/`UNAVAILABLE` states demote silently
+  to `SearchOnlyNoteQuestionAnswerer` (search results without generative
+  answers).
 
 Defined in the concept spec (Section 10), not yet implemented:
 `EntitlementProvider`, `FeatureGate`,

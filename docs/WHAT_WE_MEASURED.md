@@ -83,16 +83,20 @@ Honest engineering means publishing the failures too:
    when vendor names are blank or policy-filtered, while keeping
    extracted totals and dates. Physical camera validation on real
    receipts remains a manual check.
+8. **Ask your notes (code complete, device gate pending).** On Tier 3
+   devices, `AskNotesUseCase` and `NanoNoteQuestionAnswerer` answer
+   questions strictly from retrieved notes with clickable `[note-<id>]`
+   citations and an explicit `NOT FOUND in documents` reply when no
+   grounded answer exists. Lower tiers receive search results without
+   generative answers. On-device regression gating remains tracked in
+   `#204`.
 
 ## What ships next
 
-1. **Ask your notes (planned).** Questions will be answered from
-   your own notes, with citations to the exact note, and an honest
-   "not found" when your notes do not contain the answer.
-2. **Published test gates (planned).** The experiment suites will
+1. **Published test gates (planned).** The experiment suites will
    become permanent regression tests on device with public pass
    thresholds.
-3. **Fast-model support when it works (planned).** Currently
+2. **Fast-model support when it works (planned).** Currently
    blocked on AICore provisioning (`preview/fast` fails with
    `ErrorCode 8`). The moment the smaller model actually runs,
    small jobs will move to it for speed and battery.
