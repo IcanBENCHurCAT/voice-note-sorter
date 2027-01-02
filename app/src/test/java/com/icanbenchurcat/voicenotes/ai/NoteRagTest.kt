@@ -118,14 +118,14 @@ class NoteRagTest {
     }
 
     @Test
-    fun nanoAnswerer_validatesCitationsAndDiscardsHallucinatedIds() = runTest {
+    fun nanoAnswerer_validatesAndDeduplicatesValidCitations() = runTest {
         val notes = listOf(
             note(10L, "Roof estimate", "Quote from Pine Ridge Roofing is $8,400."),
             note(20L, "Insurance", "Deductible for hail damage is $1,500.")
         )
         val client = FakeRagPromptClient(
             responses = ArrayDeque(
-                listOf("The roof quote is \$8,400 [note-10], deductible is \$1,500 [20], and fake [note-999].")
+                listOf("The roof quote is \$8,400 [note-10], deductible is \$1,500 [20], total includes roof [note-10].")
             )
         )
         val answerer = NanoNoteQuestionAnswerer(client)
@@ -137,6 +137,61 @@ class NoteRagTest {
         assertEquals(listOf("Roof estimate", "Insurance"), answered.citations.map { it.title })
         assertEquals(Tier.FULL, answered.tier)
         assertEquals(0, answered.nudgeCount)
+    }
+
+    @Test
+    fun nanoAnswerer_rejectsAnswerWithNoCitationsAsNotFound() = runTest {
+        val notes = listOf(
+            note(10L, "Roof estimate", "Quote from Pine Ridge Roofing is $8,400.")
+        )
+        val client = FakeRagPromptClient(
+            responses = ArrayDeque(
+                listOf("The roof quote is \$8,400.")
+            )
+        )
+
+        val result = NanoNoteQuestionAnswerer(client).answer("What is the roof quote?", notes)
+        assertTrue(result is RagAnswerResult.NotFound)
+        val notFound = result as RagAnswerResult.NotFound
+        assertEquals(NOT_FOUND_REPLY, notFound.message)
+        assertEquals(notes, notFound.retrievedNotes)
+    }
+
+    @Test
+    fun nanoAnswerer_rejectsAnswerWithOnlyHallucinatedCitationAsNotFound() = runTest {
+        val notes = listOf(
+            note(10L, "Roof estimate", "Quote from Pine Ridge Roofing is $8,400.")
+        )
+        for (reply in listOf(
+            "The roof quote is \$8,400 [note-999].",
+            "The roof quote is \$8,400 [999]."
+        )) {
+            val client = FakeRagPromptClient(responses = ArrayDeque(listOf(reply)))
+            val result = NanoNoteQuestionAnswerer(client).answer("What is the roof quote?", notes)
+            assertTrue("Expected NotFound for $reply", result is RagAnswerResult.NotFound)
+            val notFound = result as RagAnswerResult.NotFound
+            assertEquals(NOT_FOUND_REPLY, notFound.message)
+            assertEquals(notes, notFound.retrievedNotes)
+        }
+    }
+
+    @Test
+    fun nanoAnswerer_rejectsAnswerMixingValidAndHallucinatedCitationAsNotFound() = runTest {
+        val notes = listOf(
+            note(10L, "Roof estimate", "Quote from Pine Ridge Roofing is $8,400."),
+            note(20L, "Insurance", "Deductible for hail damage is $1,500.")
+        )
+        val client = FakeRagPromptClient(
+            responses = ArrayDeque(
+                listOf("The roof quote is \$8,400 [note-10], deductible is \$1,500 [20], and fake [note-999].")
+            )
+        )
+
+        val result = NanoNoteQuestionAnswerer(client).answer("What are the roof costs?", notes)
+        assertTrue(result is RagAnswerResult.NotFound)
+        val notFound = result as RagAnswerResult.NotFound
+        assertEquals(NOT_FOUND_REPLY, notFound.message)
+        assertEquals(notes, notFound.retrievedNotes)
     }
 
     @Test

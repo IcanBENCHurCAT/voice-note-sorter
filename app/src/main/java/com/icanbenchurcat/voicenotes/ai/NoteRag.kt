@@ -343,23 +343,23 @@ class NanoNoteQuestionAnswerer(
             return normalized.startsWith("not found in documents")
         }
 
+        internal fun extractEmittedCitationIds(text: String): List<Long> = buildList {
+            citationTagRegex.findAll(text).forEach { m ->
+                val id = m.groupValues[1].toLongOrNull() ?: return@forEach
+                add(m.range.first to id)
+            }
+            bareCitationRegex.findAll(text).forEach { m ->
+                val id = m.groupValues[1].toLongOrNull() ?: return@forEach
+                add(m.range.first to id)
+            }
+        }.sortedBy { it.first }.map { it.second }
+
         internal fun extractCitations(text: String, contextNotes: List<Note>): List<RagCitation> {
             val noteById = contextNotes.associateBy { it.id }
             val seen = LinkedHashSet<Long>()
             val orderedIds = ArrayList<Long>()
 
-            val combinedMatches = buildList {
-                citationTagRegex.findAll(text).forEach { m ->
-                    val id = m.groupValues[1].toLongOrNull() ?: return@forEach
-                    add(m.range.first to id)
-                }
-                bareCitationRegex.findAll(text).forEach { m ->
-                    val id = m.groupValues[1].toLongOrNull() ?: return@forEach
-                    add(m.range.first to id)
-                }
-            }.sortedBy { it.first }
-
-            for ((_, id) in combinedMatches) {
+            for (id in extractEmittedCitationIds(text)) {
                 if (id in noteById && seen.add(id)) {
                     orderedIds += id
                 }
@@ -391,7 +391,18 @@ class NanoNoteQuestionAnswerer(
                 )
             }
 
+            val emittedIds = extractEmittedCitationIds(cleaned)
+            val validIds = contextNotes.mapTo(HashSet()) { it.id }
             val citations = extractCitations(cleaned, contextNotes)
+            if (citations.isEmpty() || emittedIds.any { it !in validIds }) {
+                return RagAnswerResult.NotFound(
+                    message = NOT_FOUND_REPLY,
+                    retrievedNotes = contextNotes,
+                    tier = Tier.FULL,
+                    nudgeCount = nudgeCount
+                )
+            }
+
             return RagAnswerResult.Answered(
                 answerText = cleaned,
                 citations = citations,
